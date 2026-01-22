@@ -95,15 +95,38 @@ class MoodColors {
   }
 
   /// Gets the region fill color for a cluster's average mood.
+  /// Uses soft, warm tones that blend well together.
   static Color regionFillForMood(double valence, double arousal) {
     final hsl = AtlasPalette._moodToHSL(valence, arousal);
-    return HSLColor.fromAHSL(0.12, hsl.hue, hsl.saturation * 0.5, 0.85).toColor();
+    // Slightly warmer, more visible but still subtle
+    return HSLColor.fromAHSL(
+      0.14,
+      hsl.hue,
+      (hsl.saturation * 0.45).clamp(0.2, 0.5),
+      0.88,
+    ).toColor();
   }
 
   /// Gets the region border color for a cluster's average mood.
   static Color regionBorderForMood(double valence, double arousal) {
     final hsl = AtlasPalette._moodToHSL(valence, arousal);
-    return HSLColor.fromAHSL(0.25, hsl.hue, hsl.saturation * 0.6, hsl.lightness).toColor();
+    return HSLColor.fromAHSL(
+      0.3,
+      hsl.hue,
+      (hsl.saturation * 0.5).clamp(0.2, 0.6),
+      (hsl.lightness + 0.05).clamp(0.3, 0.6),
+    ).toColor();
+  }
+
+  /// Gets a gradient stop color for region rendering.
+  static Color regionGradientEndForMood(double valence, double arousal) {
+    final hsl = AtlasPalette._moodToHSL(valence, arousal);
+    return HSLColor.fromAHSL(
+      0.08,
+      hsl.hue,
+      hsl.saturation * 0.3,
+      0.92,
+    ).toColor();
   }
 
   /// Desaturates a color based on age (older = more desaturated).

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../domain/entry.dart';
 import '../../domain/filter.dart';
+import '../theme/app_theme.dart';
 import 'diary_screen.dart';
 import 'entry_editor_screen.dart';
 import 'calendar_view.dart';
@@ -245,31 +246,53 @@ class _EmptyState extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            hasFilters ? Icons.filter_list_off : Icons.auto_stories_outlined,
-            size: 64,
-            color: theme.colorScheme.outline,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            hasFilters ? 'No matching entries' : 'Your diary is empty',
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: theme.colorScheme.outline,
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // Decorative illustration
+            Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
+                    theme.colorScheme.secondaryContainer.withValues(alpha: 0.3),
+                  ],
+                ),
+              ),
+              child: Icon(
+                hasFilters ? Icons.filter_list_off_rounded : Icons.auto_stories_rounded,
+                size: 56,
+                color: theme.colorScheme.primary.withValues(alpha: 0.7),
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            hasFilters
-                ? 'Try adjusting your filters'
-                : 'Tap + to create your first entry',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.outline,
+            const SizedBox(height: 24),
+            Text(
+              hasFilters ? 'No matching entries' : 'Begin your journey',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                color: theme.colorScheme.onSurface,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            Text(
+              hasFilters
+                  ? 'Try adjusting your filters to see more memories'
+                  : 'Every memory is a star in your atlas.\nTap + to add your first one.',
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                height: 1.5,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -364,128 +387,186 @@ class _EntryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final moodColor = entry.mood.color;
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: InkWell(
-        onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (context) => EntryEditorScreen(entry: entry),
-            ),
-          );
-        },
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Mood indicator
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _moodColor(entry.mood).withValues(alpha: 0.2),
-                  border: Border.all(
-                    color: _moodColor(entry.mood),
-                    width: 2,
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    _moodEmoji(entry.mood),
-                    style: const TextStyle(fontSize: 18),
-                  ),
-                ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (context) => EntryEditorScreen(entry: entry),
               ),
-              const SizedBox(width: 12),
-              // Content
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+            );
+          },
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              color: theme.colorScheme.surface,
+              border: Border.all(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: moodColor.withValues(alpha: 0.08),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Stack(
+                children: [
+                  // Subtle mood gradient on left edge
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 4,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            moodColor.withValues(alpha: 0.8),
+                            moodColor.withValues(alpha: 0.4),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Content
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            entry.title ?? DateFormat('h:mm a').format(entry.occurredAt),
-                            style: theme.textTheme.titleMedium,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                        // Mood indicator with emoji
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                moodColor.withValues(alpha: 0.2),
+                                moodColor.withValues(alpha: 0.1),
+                              ],
+                            ),
+                            border: Border.all(
+                              color: moodColor.withValues(alpha: 0.6),
+                              width: 2,
+                            ),
+                          ),
+                          child: Center(
+                            child: Text(
+                              entry.mood.emoji,
+                              style: const TextStyle(fontSize: 20),
+                            ),
                           ),
                         ),
-                        if (entry.hasPhotos)
-                          Icon(
-                            Icons.photo_outlined,
-                            size: 16,
-                            color: theme.colorScheme.outline,
+                        const SizedBox(width: 14),
+                        // Content
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      entry.title ?? 'Untitled',
+                                      style: theme.textTheme.titleMedium?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if (entry.hasPhotos) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.all(4),
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.surfaceContainerHighest,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Icon(
+                                        Icons.photo_outlined,
+                                        size: 14,
+                                        color: theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                DateFormat('h:mm a').format(entry.occurredAt),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              if (entry.body != null && entry.body!.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  entry.body!,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: theme.colorScheme.onSurface.withValues(alpha: 0.8),
+                                    height: 1.4,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                              if (entry.tags.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: entry.tags.take(3).map((tag) {
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: moodColor.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: moodColor.withValues(alpha: 0.2),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        tag,
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          color: moodColor.withValues(alpha: 0.9),
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            ],
                           ),
+                        ),
                       ],
                     ),
-                    if (entry.title != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        DateFormat('h:mm a').format(entry.occurredAt),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.outline,
-                        ),
-                      ),
-                    ],
-                    if (entry.body != null && entry.body!.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        entry.body!,
-                        style: theme.textTheme.bodyMedium,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    if (entry.tags.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        children: entry.tags
-                            .take(3)
-                            .map((tag) => Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.surfaceContainerHighest,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    tag,
-                                    style: theme.textTheme.labelSmall,
-                                  ),
-                                ))
-                            .toList(),
-                      ),
-                    ],
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
-  }
-
-  Color _moodColor(Mood mood) {
-    final hue = (mood.valence + 1) * 60;
-    final saturation = 0.5 + (mood.arousal + 1) * 0.25;
-    return HSLColor.fromAHSL(1, hue, saturation, 0.5).toColor();
-  }
-
-  String _moodEmoji(Mood mood) {
-    if (mood.valence >= 0 && mood.arousal >= 0) return '😊';
-    if (mood.valence >= 0 && mood.arousal < 0) return '😌';
-    if (mood.valence < 0 && mood.arousal >= 0) return '😤';
-    return '😔';
   }
 }

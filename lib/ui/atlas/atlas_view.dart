@@ -87,6 +87,7 @@ class AtlasStateNotifier extends StateNotifier<AtlasState> {
 }
 
 /// Interactive atlas view with pan/zoom and node selection.
+/// Features smooth momentum physics and animated transitions.
 class AtlasInteractiveView extends ConsumerStatefulWidget {
   const AtlasInteractiveView({super.key});
 
@@ -96,41 +97,104 @@ class AtlasInteractiveView extends ConsumerStatefulWidget {
 }
 
 class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   // Gesture state
   Offset? _lastFocalPoint;
   double? _lastScale;
 
-  // Momentum animation
+  // Momentum animation with improved physics
   late AnimationController _momentumController;
   Offset _velocity = Offset.zero;
+
+  // Fly-to animation
+  late AnimationController _flyToController;
+  Animation<Offset>? _flyToAnimation;
+  Animation<double>? _zoomAnimation;
+
+  // Spring curve for natural feel
+  static const _springCurve = Curves.easeOutCubic;
 
   @override
   void initState() {
     super.initState();
     _momentumController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1000),
+      duration: const Duration(milliseconds: 1200),
     );
     _momentumController.addListener(_onMomentumTick);
+
+    _flyToController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+    );
+    _flyToController.addListener(_onFlyToTick);
   }
 
   @override
   void dispose() {
     _momentumController.dispose();
+    _flyToController.dispose();
     super.dispose();
   }
 
   void _onMomentumTick() {
     if (!_momentumController.isAnimating) return;
 
+    // Use exponential decay for more natural deceleration
     final t = _momentumController.value;
-    final decay = 1.0 - t;
-    final delta = _velocity * decay * 0.016; // ~60fps frame time
+    final decay = (1.0 - t) * (1.0 - t); // Quadratic decay
+    final delta = _velocity * decay * 0.012;
+
+    // Stop if velocity becomes negligible
+    if (delta.distance < 0.5) {
+      _momentumController.stop();
+      return;
+    }
 
     final notifier = ref.read(atlasStateProvider.notifier);
     final state = ref.read(atlasStateProvider);
     notifier.updateViewport(state.viewport.pan(delta));
+  }
+
+  void _onFlyToTick() {
+    if (_flyToAnimation == null || _zoomAnimation == null) return;
+
+    final notifier = ref.read(atlasStateProvider.notifier);
+    final state = ref.read(atlasStateProvider);
+
+    notifier.updateViewport(
+      AtlasViewport(
+        center: _flyToAnimation!.value,
+        zoom: _zoomAnimation!.value,
+        screenSize: state.viewport.screenSize,
+      ),
+    );
+  }
+
+  /// Smoothly animates the viewport to center on a position.
+  void flyTo(Offset position, {double? zoom}) {
+    final state = ref.read(atlasStateProvider);
+    final currentCenter = state.viewport.center;
+    final currentZoom = state.viewport.zoom;
+    final targetZoom = zoom ?? currentZoom;
+
+    _flyToAnimation = Tween<Offset>(
+      begin: currentCenter,
+      end: position,
+    ).animate(CurvedAnimation(
+      parent: _flyToController,
+      curve: _springCurve,
+    ));
+
+    _zoomAnimation = Tween<double>(
+      begin: currentZoom,
+      end: targetZoom,
+    ).animate(CurvedAnimation(
+      parent: _flyToController,
+      curve: _springCurve,
+    ));
+
+    _flyToController.forward(from: 0);
   }
 
   @override
@@ -153,7 +217,17 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
           onTapUp: _onTapUp,
           onLongPressStart: _onLongPressStart,
           child: Container(
-            color: const Color(0xFFF5F5F0), // Warm paper background
+            // Subtle gradient background for depth
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  const Color(0xFFF8F6F1), // Warm paper light
+                  const Color(0xFFF2EFE8), // Slightly darker at bottom
+                ],
+              ),
+            ),
             child: CustomPaint(
               painter: AtlasPainter(state),
               size: Size(constraints.maxWidth, constraints.maxHeight),
@@ -166,6 +240,7 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
 
   void _onScaleStart(ScaleStartDetails details) {
     _momentumController.stop();
+    _flyToController.stop();
     _lastFocalPoint = details.localFocalPoint;
     _lastScale = 1.0;
   }
@@ -178,7 +253,8 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
     if (_lastFocalPoint != null) {
       final delta = details.localFocalPoint - _lastFocalPoint!;
       viewport = viewport.pan(delta);
-      _velocity = delta / 0.016; // Estimate velocity
+      // Smooth velocity estimation using weighted average
+      _velocity = _velocity * 0.3 + (delta / 0.016) * 0.7;
     }
 
     // Handle zoom
@@ -195,7 +271,7 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
 
   void _onScaleEnd(ScaleEndDetails details) {
     // Start momentum animation if velocity is significant
-    if (_velocity.distance > 100) {
+    if (_velocity.distance > 80) {
       _momentumController.forward(from: 0);
     }
 
@@ -245,58 +321,157 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
     late OverlayEntry entry;
 
     entry = OverlayEntry(
-      builder: (context) => Positioned(
-        left: position.dx - 100,
-        top: position.dy - 80,
-        child: Material(
-          elevation: 8,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            constraints: const BoxConstraints(maxWidth: 200),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  node.title ?? 'Untitled entry',
-                  style: Theme.of(context).textTheme.titleSmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+      builder: (context) => _AnimatedTooltip(
+        position: position,
+        node: node,
+        onDismiss: () => entry.remove(),
+      ),
+    );
+
+    overlay.insert(entry);
+  }
+}
+
+/// Animated tooltip with fade-in and scale animation.
+class _AnimatedTooltip extends StatefulWidget {
+  final Offset position;
+  final AtlasNode node;
+  final VoidCallback onDismiss;
+
+  const _AnimatedTooltip({
+    required this.position,
+    required this.node,
+    required this.onDismiss,
+  });
+
+  @override
+  State<_AnimatedTooltip> createState() => _AnimatedTooltipState();
+}
+
+class _AnimatedTooltipState extends State<_AnimatedTooltip>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _fadeAnimation;
+  late Animation<double> _scaleAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    );
+
+    _fadeAnimation = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+    );
+
+    _scaleAnimation = Tween<double>(begin: 0.8, end: 1).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+    );
+
+    _controller.forward();
+
+    // Auto dismiss after delay
+    Future.delayed(const Duration(seconds: 2), _dismiss);
+  }
+
+  void _dismiss() async {
+    if (!mounted) return;
+    await _controller.reverse();
+    widget.onDismiss();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Positioned(
+      left: widget.position.dx - 100,
+      top: widget.position.dy - 90,
+      child: FadeTransition(
+        opacity: _fadeAnimation,
+        child: ScaleTransition(
+          scale: _scaleAnimation,
+          alignment: Alignment.bottomCenter,
+          child: Material(
+            elevation: 12,
+            shadowColor: Colors.black.withValues(alpha: 0.2),
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              constraints: const BoxConstraints(maxWidth: 200),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: theme.colorScheme.outline.withValues(alpha: 0.1),
                 ),
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CustomPaint(
-                      size: const Size(24, 24),
-                      painter: NodePreviewPainter(
-                        mood: node.mood,
-                        hasPhotos: node.hasPhotos,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CustomPaint(
+                        size: const Size(32, 32),
+                        painter: NodePreviewPainter(
+                          mood: widget.node.mood,
+                          hasPhotos: widget.node.hasPhotos,
+                        ),
                       ),
-                    ),
-                    if (node.hasPhotos) ...[
-                      const SizedBox(width: 8),
-                      const Icon(Icons.photo, size: 16),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.node.title ?? 'Untitled entry',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (widget.node.hasPhotos) ...[
+                              const SizedBox(height: 2),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.photo_outlined,
+                                    size: 12,
+                                    color: theme.colorScheme.outline,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Has photos',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.outline,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ],
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
-
-    overlay.insert(entry);
-
-    // Remove after delay
-    Future.delayed(const Duration(seconds: 2), () {
-      entry.remove();
-    });
   }
 }

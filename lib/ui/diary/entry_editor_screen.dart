@@ -252,6 +252,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
 }
 
 /// 2D mood picker using valence (x) and arousal (y).
+/// Beautiful, intuitive design with quadrant labels and smooth interactions.
 class _MoodPicker extends StatelessWidget {
   final double valence;
   final double arousal;
@@ -267,138 +268,305 @@ class _MoodPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Container(
-      height: 200,
-      decoration: BoxDecoration(
-        border: Border.all(color: theme.colorScheme.outline),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.maxWidth;
-          final height = constraints.maxHeight;
+    // Get current mood description
+    final moodLabel = _getMoodLabel(valence, arousal);
+    final moodEmoji = _getMoodEmoji(valence, arousal);
 
-          return GestureDetector(
-            onPanUpdate: (details) {
-              final newValence =
-                  ((details.localPosition.dx / width) * 2 - 1).clamp(-1.0, 1.0);
-              final newArousal =
-                  (1 - (details.localPosition.dy / height) * 2).clamp(-1.0, 1.0);
-              onChanged(newValence, newArousal);
-            },
-            onTapDown: (details) {
-              final newValence =
-                  ((details.localPosition.dx / width) * 2 - 1).clamp(-1.0, 1.0);
-              final newArousal =
-                  (1 - (details.localPosition.dy / height) * 2).clamp(-1.0, 1.0);
-              onChanged(newValence, newArousal);
-            },
-            child: CustomPaint(
-              size: Size(width, height),
-              painter: _MoodPickerPainter(
-                valence: valence,
-                arousal: arousal,
-                markerColor: theme.colorScheme.primary,
-              ),
+    return Column(
+      children: [
+        // Current mood indicator
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: _getMoodColor(valence, arousal).withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: _getMoodColor(valence, arousal).withValues(alpha: 0.3),
             ),
-          );
-        },
-      ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(moodEmoji, style: const TextStyle(fontSize: 22)),
+              const SizedBox(width: 8),
+              Text(
+                moodLabel,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: _getMoodColor(valence, arousal),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Mood picker grid
+        Container(
+          height: 220,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.06),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final height = constraints.maxHeight;
+
+                return GestureDetector(
+                  onPanUpdate: (details) {
+                    final newValence =
+                        ((details.localPosition.dx / width) * 2 - 1).clamp(-1.0, 1.0);
+                    final newArousal =
+                        (1 - (details.localPosition.dy / height) * 2).clamp(-1.0, 1.0);
+                    onChanged(newValence, newArousal);
+                  },
+                  onTapDown: (details) {
+                    final newValence =
+                        ((details.localPosition.dx / width) * 2 - 1).clamp(-1.0, 1.0);
+                    final newArousal =
+                        (1 - (details.localPosition.dy / height) * 2).clamp(-1.0, 1.0);
+                    onChanged(newValence, newArousal);
+                  },
+                  child: CustomPaint(
+                    size: Size(width, height),
+                    painter: _MoodPickerPainter(
+                      valence: valence,
+                      arousal: arousal,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
     );
+  }
+
+  String _getMoodLabel(double v, double a) {
+    if (v >= 0.3 && a >= 0.3) return 'Excited';
+    if (v >= 0.3 && a >= 0) return 'Happy';
+    if (v >= 0.3 && a >= -0.3) return 'Content';
+    if (v >= 0.3) return 'Relaxed';
+    if (v >= 0 && a >= 0.3) return 'Alert';
+    if (v >= 0 && a >= -0.3) return 'Neutral';
+    if (v >= 0) return 'Calm';
+    if (v >= -0.3 && a >= 0.3) return 'Tense';
+    if (v >= -0.3 && a >= 0) return 'Uneasy';
+    if (v >= -0.3 && a >= -0.3) return 'Bored';
+    if (v >= -0.3) return 'Tired';
+    if (a >= 0.3) return 'Anxious';
+    if (a >= 0) return 'Frustrated';
+    if (a >= -0.3) return 'Sad';
+    return 'Depressed';
+  }
+
+  String _getMoodEmoji(double v, double a) {
+    if (v >= 0.3 && a >= 0.3) return '🤩';
+    if (v >= 0.3 && a >= 0) return '😊';
+    if (v >= 0.3 && a >= -0.3) return '😌';
+    if (v >= 0.3) return '😴';
+    if (v >= 0 && a >= 0.3) return '😯';
+    if (v >= 0 && a >= -0.3) return '😐';
+    if (v >= 0) return '🙂';
+    if (v >= -0.3 && a >= 0.3) return '😬';
+    if (v >= -0.3 && a >= 0) return '😕';
+    if (v >= -0.3 && a >= -0.3) return '😑';
+    if (v >= -0.3) return '😪';
+    if (a >= 0.3) return '😰';
+    if (a >= 0) return '😤';
+    if (a >= -0.3) return '😔';
+    return '😢';
+  }
+
+  Color _getMoodColor(double v, double a) {
+    // Map mood to colors using HSL
+    final hue = ((v + 1) / 2 * 120 + 180) % 360; // Cool to warm
+    final saturation = 0.5 + (a.abs() * 0.3);
+    final lightness = 0.45;
+    return HSLColor.fromAHSL(1, hue, saturation, lightness).toColor();
   }
 }
 
 class _MoodPickerPainter extends CustomPainter {
   final double valence;
   final double arousal;
-  final Color markerColor;
 
   _MoodPickerPainter({
     required this.valence,
     required this.arousal,
-    required this.markerColor,
   });
+
+  // Quadrant colors - soft, calming palette
+  static const _topLeft = Color(0xFFFFB5B5);     // Anxious - soft coral
+  static const _topRight = Color(0xFFFFE0A3);    // Happy - soft yellow
+  static const _bottomLeft = Color(0xFFD4B5FF);  // Sad - soft purple
+  static const _bottomRight = Color(0xFFB5E0FF); // Calm - soft blue
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..style = PaintingStyle.fill;
 
-    // Draw gradient background
-    final rect = Rect.fromLTWH(0, 0, size.width, size.height);
-    paint.shader = const LinearGradient(
+    // Draw four quadrants with smooth gradients
+    final halfW = size.width / 2;
+    final halfH = size.height / 2;
+
+    // Top-left quadrant (Anxious/Tense)
+    paint.shader = LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [
-        Color(0xFFFFA726), // Excited/Angry (high arousal, varies valence)
-        Color(0xFFFFEB3B), // Happy (high arousal, positive valence)
-        Color(0xFF66BB6A), // Content (low arousal, positive valence)
-        Color(0xFF42A5F5), // Calm (low arousal, neutral)
-        Color(0xFF7E57C2), // Sad (low arousal, negative valence)
-      ],
-    ).createShader(rect);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(12)),
-      paint,
-    );
+      colors: [_topLeft, _topLeft.withValues(alpha: 0.7)],
+    ).createShader(Rect.fromLTWH(0, 0, halfW, halfH));
+    canvas.drawRect(Rect.fromLTWH(0, 0, halfW, halfH), paint);
 
-    // Draw axis labels
-    final textStyle = TextStyle(
-      color: Colors.white.withValues(alpha: 0.8),
-      fontSize: 10,
+    // Top-right quadrant (Happy/Excited)
+    paint.shader = LinearGradient(
+      begin: Alignment.topRight,
+      end: Alignment.bottomLeft,
+      colors: [_topRight, _topRight.withValues(alpha: 0.7)],
+    ).createShader(Rect.fromLTWH(halfW, 0, halfW, halfH));
+    canvas.drawRect(Rect.fromLTWH(halfW, 0, halfW, halfH), paint);
+
+    // Bottom-left quadrant (Sad/Depressed)
+    paint.shader = LinearGradient(
+      begin: Alignment.bottomLeft,
+      end: Alignment.topRight,
+      colors: [_bottomLeft, _bottomLeft.withValues(alpha: 0.7)],
+    ).createShader(Rect.fromLTWH(0, halfH, halfW, halfH));
+    canvas.drawRect(Rect.fromLTWH(0, halfH, halfW, halfH), paint);
+
+    // Bottom-right quadrant (Calm/Relaxed)
+    paint.shader = LinearGradient(
+      begin: Alignment.bottomRight,
+      end: Alignment.topLeft,
+      colors: [_bottomRight, _bottomRight.withValues(alpha: 0.7)],
+    ).createShader(Rect.fromLTWH(halfW, halfH, halfW, halfH));
+    canvas.drawRect(Rect.fromLTWH(halfW, halfH, halfW, halfH), paint);
+
+    // Draw soft center blend for smooth transitions
+    final centerRect = Rect.fromCenter(
+      center: Offset(halfW, halfH),
+      width: size.width * 0.5,
+      height: size.height * 0.5,
     );
+    paint.shader = RadialGradient(
+      colors: [
+        Colors.white.withValues(alpha: 0.3),
+        Colors.white.withValues(alpha: 0.0),
+      ],
+    ).createShader(centerRect);
+    canvas.drawOval(centerRect, paint);
+    paint.shader = null;
+
+    // Draw subtle grid lines
+    final gridPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.25)
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(halfW, 0), Offset(halfW, size.height), gridPaint);
+    canvas.drawLine(Offset(0, halfH), Offset(size.width, halfH), gridPaint);
+
+    // Draw quadrant labels
+    _drawQuadrantLabel(canvas, '😰', 'Anxious', Offset(halfW * 0.5, halfH * 0.35));
+    _drawQuadrantLabel(canvas, '😊', 'Happy', Offset(halfW * 1.5, halfH * 0.35));
+    _drawQuadrantLabel(canvas, '😔', 'Sad', Offset(halfW * 0.5, halfH * 1.65));
+    _drawQuadrantLabel(canvas, '😌', 'Calm', Offset(halfW * 1.5, halfH * 1.65));
 
     // Draw marker
     final x = ((valence + 1) / 2) * size.width;
     final y = ((1 - arousal) / 2) * size.height;
 
-    // Outer circle (white border)
+    // Marker shadow
     paint
-      ..shader = null
+      ..color = Colors.black.withValues(alpha: 0.15)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    canvas.drawCircle(Offset(x + 2, y + 2), 16, paint);
+    paint.maskFilter = null;
+
+    // Marker outer glow
+    paint.color = Colors.white.withValues(alpha: 0.5);
+    canvas.drawCircle(Offset(x, y), 20, paint);
+
+    // Marker outer ring
+    paint
       ..color = Colors.white
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3;
-    canvas.drawCircle(Offset(x, y), 12, paint);
+    canvas.drawCircle(Offset(x, y), 16, paint);
 
-    // Inner circle (filled)
+    // Marker inner fill (mood-colored)
+    final markerColor = _getMarkerColor(valence, arousal);
     paint
       ..color = markerColor
       ..style = PaintingStyle.fill;
-    canvas.drawCircle(Offset(x, y), 10, paint);
+    canvas.drawCircle(Offset(x, y), 14, paint);
 
-    // Draw labels
-    _drawLabel(canvas, 'Excited', Offset(size.width / 2, 12), textStyle);
-    _drawLabel(canvas, 'Calm', Offset(size.width / 2, size.height - 12), textStyle);
-    _drawLabel(canvas, 'Sad', const Offset(20, 0), textStyle, rotated: true, yOffset: size.height / 2);
-    _drawLabel(canvas, 'Happy', Offset(size.width - 20, 0), textStyle, rotated: true, yOffset: size.height / 2);
+    // Marker highlight
+    paint.color = Colors.white.withValues(alpha: 0.4);
+    canvas.drawCircle(Offset(x - 4, y - 4), 5, paint);
   }
 
-  void _drawLabel(Canvas canvas, String text, Offset offset, TextStyle style,
-      {bool rotated = false, double yOffset = 0}) {
-    final textSpan = TextSpan(text: text, style: style);
-    final textPainter = TextPainter(
-      text: textSpan,
+  void _drawQuadrantLabel(Canvas canvas, String emoji, String label, Offset center) {
+    // Draw emoji
+    final emojiPainter = TextPainter(
+      text: TextSpan(
+        text: emoji,
+        style: const TextStyle(fontSize: 24),
+      ),
       textDirection: TextDirection.ltr,
     );
-    textPainter.layout();
+    emojiPainter.layout();
+    emojiPainter.paint(
+      canvas,
+      Offset(center.dx - emojiPainter.width / 2, center.dy - emojiPainter.height / 2 - 10),
+    );
 
-    if (rotated) {
-      canvas.save();
-      canvas.translate(offset.dx, yOffset);
-      canvas.rotate(-3.14159 / 2);
-      textPainter.paint(canvas, Offset(-textPainter.width / 2, 0));
-      canvas.restore();
-    } else {
-      textPainter.paint(
-        canvas,
-        Offset(offset.dx - textPainter.width / 2, offset.dy - textPainter.height / 2),
-      );
-    }
+    // Draw label
+    final labelPainter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: TextStyle(
+          color: Colors.black.withValues(alpha: 0.5),
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.3,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    );
+    labelPainter.layout();
+    labelPainter.paint(
+      canvas,
+      Offset(center.dx - labelPainter.width / 2, center.dy + 12),
+    );
+  }
+
+  Color _getMarkerColor(double v, double a) {
+    // Blend quadrant colors based on position
+    final tWeight = ((1 - a) / 2).clamp(0.0, 1.0); // 0=top, 1=bottom
+    final rWeight = ((v + 1) / 2).clamp(0.0, 1.0); // 0=left, 1=right
+
+    final topColor = Color.lerp(_topLeft, _topRight, rWeight)!;
+    final bottomColor = Color.lerp(_bottomLeft, _bottomRight, rWeight)!;
+    final blendedColor = Color.lerp(topColor, bottomColor, tWeight)!;
+
+    // Make it slightly more saturated for the marker
+    final hsl = HSLColor.fromColor(blendedColor);
+    return hsl.withSaturation((hsl.saturation * 1.3).clamp(0.0, 1.0))
+        .withLightness((hsl.lightness * 0.9).clamp(0.0, 1.0))
+        .toColor();
   }
 
   @override
   bool shouldRepaint(covariant _MoodPickerPainter oldDelegate) {
-    return valence != oldDelegate.valence ||
-        arousal != oldDelegate.arousal ||
-        markerColor != oldDelegate.markerColor;
+    return valence != oldDelegate.valence || arousal != oldDelegate.arousal;
   }
 }

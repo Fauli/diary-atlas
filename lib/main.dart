@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'backup/backup_service.dart';
 import 'data/db.dart';
 import 'ui/diary/timeline_screen.dart';
+import 'ui/theme/app_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,22 +46,8 @@ class MemoryAtlasApp extends StatelessWidget {
     return MaterialApp(
       title: 'Memory Atlas',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF6B7FD7),
-          brightness: Brightness.light,
-        ),
-        useMaterial3: true,
-        fontFamily: 'System',
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF6B7FD7),
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-        fontFamily: 'System',
-      ),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       home: const TimelineScreen(),
     );
   }
