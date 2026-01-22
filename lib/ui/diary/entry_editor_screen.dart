@@ -3,7 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/entry.dart';
-import 'diary_screen.dart';
+import '../../main.dart' show backupServiceProvider;
+import 'diary_screen.dart' show entryRepositoryProvider, placementServiceProvider;
 
 /// Screen for creating or editing a diary entry.
 class EntryEditorScreen extends ConsumerStatefulWidget {
@@ -151,6 +152,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
 
     try {
       final repository = ref.read(entryRepositoryProvider);
+      final placementService = ref.read(placementServiceProvider);
 
       // Parse tags
       final tags = _tagsController.text
@@ -173,6 +175,12 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
           tags: tags,
         );
         await repository.update(updated);
+
+        // Re-place entry if mood or tags changed significantly
+        if (updated.mood != widget.entry!.mood ||
+            updated.tags.toSet() != widget.entry!.tags.toSet()) {
+          await placementService.replaceEntry(updated);
+        }
       } else {
         // Create new entry
         final entry = Entry(
@@ -186,7 +194,13 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
           tags: tags,
         );
         await repository.create(entry);
+
+        // Place entry in the atlas
+        await placementService.placeEntry(entry);
       }
+
+      // Record change for automatic backup
+      ref.read(backupServiceProvider).recordChange();
 
       if (mounted) {
         Navigator.of(context).pop();
@@ -226,6 +240,10 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     if (confirmed == true && mounted) {
       final repository = ref.read(entryRepositoryProvider);
       await repository.delete(widget.entry!.id);
+
+      // Record change for automatic backup
+      ref.read(backupServiceProvider).recordChange();
+
       if (mounted) {
         Navigator.of(context).pop();
       }

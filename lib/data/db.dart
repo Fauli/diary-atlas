@@ -24,7 +24,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -64,7 +64,18 @@ class AppDatabase extends _$AppDatabase {
           ''');
         },
         onUpgrade: (Migrator m, int from, int to) async {
-          // Future migrations go here
+          // Migration from v1 to v2: Add AI columns
+          if (from < 2) {
+            await customStatement(
+              'ALTER TABLE entries ADD COLUMN embedding TEXT',
+            );
+            await customStatement(
+              'ALTER TABLE entries ADD COLUMN manual_cluster_override INTEGER NOT NULL DEFAULT 0',
+            );
+            await customStatement(
+              'ALTER TABLE entries ADD COLUMN grouping_explanation TEXT',
+            );
+          }
         },
       );
 

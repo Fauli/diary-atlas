@@ -186,6 +186,43 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _embeddingMeta = const VerificationMeta(
+    'embedding',
+  );
+  @override
+  late final GeneratedColumn<String> embedding = GeneratedColumn<String>(
+    'embedding',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _manualClusterOverrideMeta =
+      const VerificationMeta('manualClusterOverride');
+  @override
+  late final GeneratedColumn<bool> manualClusterOverride =
+      GeneratedColumn<bool>(
+        'manual_cluster_override',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("manual_cluster_override" IN (0, 1))',
+        ),
+        defaultValue: const Constant(false),
+      );
+  static const VerificationMeta _groupingExplanationMeta =
+      const VerificationMeta('groupingExplanation');
+  @override
+  late final GeneratedColumn<String> groupingExplanation =
+      GeneratedColumn<String>(
+        'grouping_explanation',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -205,6 +242,9 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
     atlasX,
     atlasY,
     clusterId,
+    embedding,
+    manualClusterOverride,
+    groupingExplanation,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -341,6 +381,30 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
         clusterId.isAcceptableOrUnknown(data['cluster_id']!, _clusterIdMeta),
       );
     }
+    if (data.containsKey('embedding')) {
+      context.handle(
+        _embeddingMeta,
+        embedding.isAcceptableOrUnknown(data['embedding']!, _embeddingMeta),
+      );
+    }
+    if (data.containsKey('manual_cluster_override')) {
+      context.handle(
+        _manualClusterOverrideMeta,
+        manualClusterOverride.isAcceptableOrUnknown(
+          data['manual_cluster_override']!,
+          _manualClusterOverrideMeta,
+        ),
+      );
+    }
+    if (data.containsKey('grouping_explanation')) {
+      context.handle(
+        _groupingExplanationMeta,
+        groupingExplanation.isAcceptableOrUnknown(
+          data['grouping_explanation']!,
+          _groupingExplanationMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -418,6 +482,18 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
         DriftSqlType.string,
         data['${effectivePrefix}cluster_id'],
       ),
+      embedding: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}embedding'],
+      ),
+      manualClusterOverride: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}manual_cluster_override'],
+      )!,
+      groupingExplanation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}grouping_explanation'],
+      ),
     );
   }
 
@@ -445,6 +521,17 @@ class Entry extends DataClass implements Insertable<Entry> {
   final double? atlasX;
   final double? atlasY;
   final String? clusterId;
+
+  /// Text embedding as comma-separated floats (null if not computed).
+  final String? embedding;
+
+  /// Whether the user manually assigned this entry to a cluster.
+  /// If true, AI will not reassign it.
+  final bool manualClusterOverride;
+
+  /// JSON explaining why this entry was grouped (for explainability).
+  /// Format: {"similar_entries": [...], "common_themes": [...], "reason": "..."}
+  final String? groupingExplanation;
   const Entry({
     required this.id,
     required this.occurredAt,
@@ -463,6 +550,9 @@ class Entry extends DataClass implements Insertable<Entry> {
     this.atlasX,
     this.atlasY,
     this.clusterId,
+    this.embedding,
+    required this.manualClusterOverride,
+    this.groupingExplanation,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -500,6 +590,13 @@ class Entry extends DataClass implements Insertable<Entry> {
     if (!nullToAbsent || clusterId != null) {
       map['cluster_id'] = Variable<String>(clusterId);
     }
+    if (!nullToAbsent || embedding != null) {
+      map['embedding'] = Variable<String>(embedding);
+    }
+    map['manual_cluster_override'] = Variable<bool>(manualClusterOverride);
+    if (!nullToAbsent || groupingExplanation != null) {
+      map['grouping_explanation'] = Variable<String>(groupingExplanation);
+    }
     return map;
   }
 
@@ -536,6 +633,13 @@ class Entry extends DataClass implements Insertable<Entry> {
       clusterId: clusterId == null && nullToAbsent
           ? const Value.absent()
           : Value(clusterId),
+      embedding: embedding == null && nullToAbsent
+          ? const Value.absent()
+          : Value(embedding),
+      manualClusterOverride: Value(manualClusterOverride),
+      groupingExplanation: groupingExplanation == null && nullToAbsent
+          ? const Value.absent()
+          : Value(groupingExplanation),
     );
   }
 
@@ -562,6 +666,13 @@ class Entry extends DataClass implements Insertable<Entry> {
       atlasX: serializer.fromJson<double?>(json['atlasX']),
       atlasY: serializer.fromJson<double?>(json['atlasY']),
       clusterId: serializer.fromJson<String?>(json['clusterId']),
+      embedding: serializer.fromJson<String?>(json['embedding']),
+      manualClusterOverride: serializer.fromJson<bool>(
+        json['manualClusterOverride'],
+      ),
+      groupingExplanation: serializer.fromJson<String?>(
+        json['groupingExplanation'],
+      ),
     );
   }
   @override
@@ -585,6 +696,9 @@ class Entry extends DataClass implements Insertable<Entry> {
       'atlasX': serializer.toJson<double?>(atlasX),
       'atlasY': serializer.toJson<double?>(atlasY),
       'clusterId': serializer.toJson<String?>(clusterId),
+      'embedding': serializer.toJson<String?>(embedding),
+      'manualClusterOverride': serializer.toJson<bool>(manualClusterOverride),
+      'groupingExplanation': serializer.toJson<String?>(groupingExplanation),
     };
   }
 
@@ -606,6 +720,9 @@ class Entry extends DataClass implements Insertable<Entry> {
     Value<double?> atlasX = const Value.absent(),
     Value<double?> atlasY = const Value.absent(),
     Value<String?> clusterId = const Value.absent(),
+    Value<String?> embedding = const Value.absent(),
+    bool? manualClusterOverride,
+    Value<String?> groupingExplanation = const Value.absent(),
   }) => Entry(
     id: id ?? this.id,
     occurredAt: occurredAt ?? this.occurredAt,
@@ -628,6 +745,11 @@ class Entry extends DataClass implements Insertable<Entry> {
     atlasX: atlasX.present ? atlasX.value : this.atlasX,
     atlasY: atlasY.present ? atlasY.value : this.atlasY,
     clusterId: clusterId.present ? clusterId.value : this.clusterId,
+    embedding: embedding.present ? embedding.value : this.embedding,
+    manualClusterOverride: manualClusterOverride ?? this.manualClusterOverride,
+    groupingExplanation: groupingExplanation.present
+        ? groupingExplanation.value
+        : this.groupingExplanation,
   );
   Entry copyWithCompanion(EntriesCompanion data) {
     return Entry(
@@ -660,6 +782,13 @@ class Entry extends DataClass implements Insertable<Entry> {
       atlasX: data.atlasX.present ? data.atlasX.value : this.atlasX,
       atlasY: data.atlasY.present ? data.atlasY.value : this.atlasY,
       clusterId: data.clusterId.present ? data.clusterId.value : this.clusterId,
+      embedding: data.embedding.present ? data.embedding.value : this.embedding,
+      manualClusterOverride: data.manualClusterOverride.present
+          ? data.manualClusterOverride.value
+          : this.manualClusterOverride,
+      groupingExplanation: data.groupingExplanation.present
+          ? data.groupingExplanation.value
+          : this.groupingExplanation,
     );
   }
 
@@ -682,7 +811,10 @@ class Entry extends DataClass implements Insertable<Entry> {
           ..write('symbolDoodleSvg: $symbolDoodleSvg, ')
           ..write('atlasX: $atlasX, ')
           ..write('atlasY: $atlasY, ')
-          ..write('clusterId: $clusterId')
+          ..write('clusterId: $clusterId, ')
+          ..write('embedding: $embedding, ')
+          ..write('manualClusterOverride: $manualClusterOverride, ')
+          ..write('groupingExplanation: $groupingExplanation')
           ..write(')'))
         .toString();
   }
@@ -706,6 +838,9 @@ class Entry extends DataClass implements Insertable<Entry> {
     atlasX,
     atlasY,
     clusterId,
+    embedding,
+    manualClusterOverride,
+    groupingExplanation,
   );
   @override
   bool operator ==(Object other) =>
@@ -727,7 +862,10 @@ class Entry extends DataClass implements Insertable<Entry> {
           other.symbolDoodleSvg == this.symbolDoodleSvg &&
           other.atlasX == this.atlasX &&
           other.atlasY == this.atlasY &&
-          other.clusterId == this.clusterId);
+          other.clusterId == this.clusterId &&
+          other.embedding == this.embedding &&
+          other.manualClusterOverride == this.manualClusterOverride &&
+          other.groupingExplanation == this.groupingExplanation);
 }
 
 class EntriesCompanion extends UpdateCompanion<Entry> {
@@ -748,6 +886,9 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
   final Value<double?> atlasX;
   final Value<double?> atlasY;
   final Value<String?> clusterId;
+  final Value<String?> embedding;
+  final Value<bool> manualClusterOverride;
+  final Value<String?> groupingExplanation;
   final Value<int> rowid;
   const EntriesCompanion({
     this.id = const Value.absent(),
@@ -767,6 +908,9 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     this.atlasX = const Value.absent(),
     this.atlasY = const Value.absent(),
     this.clusterId = const Value.absent(),
+    this.embedding = const Value.absent(),
+    this.manualClusterOverride = const Value.absent(),
+    this.groupingExplanation = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   EntriesCompanion.insert({
@@ -787,6 +931,9 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     this.atlasX = const Value.absent(),
     this.atlasY = const Value.absent(),
     this.clusterId = const Value.absent(),
+    this.embedding = const Value.absent(),
+    this.manualClusterOverride = const Value.absent(),
+    this.groupingExplanation = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        occurredAt = Value(occurredAt),
@@ -812,6 +959,9 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     Expression<double>? atlasX,
     Expression<double>? atlasY,
     Expression<String>? clusterId,
+    Expression<String>? embedding,
+    Expression<bool>? manualClusterOverride,
+    Expression<String>? groupingExplanation,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -832,6 +982,11 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
       if (atlasX != null) 'atlas_x': atlasX,
       if (atlasY != null) 'atlas_y': atlasY,
       if (clusterId != null) 'cluster_id': clusterId,
+      if (embedding != null) 'embedding': embedding,
+      if (manualClusterOverride != null)
+        'manual_cluster_override': manualClusterOverride,
+      if (groupingExplanation != null)
+        'grouping_explanation': groupingExplanation,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -854,6 +1009,9 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     Value<double?>? atlasX,
     Value<double?>? atlasY,
     Value<String?>? clusterId,
+    Value<String?>? embedding,
+    Value<bool>? manualClusterOverride,
+    Value<String?>? groupingExplanation,
     Value<int>? rowid,
   }) {
     return EntriesCompanion(
@@ -874,6 +1032,10 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
       atlasX: atlasX ?? this.atlasX,
       atlasY: atlasY ?? this.atlasY,
       clusterId: clusterId ?? this.clusterId,
+      embedding: embedding ?? this.embedding,
+      manualClusterOverride:
+          manualClusterOverride ?? this.manualClusterOverride,
+      groupingExplanation: groupingExplanation ?? this.groupingExplanation,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -932,6 +1094,17 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     if (clusterId.present) {
       map['cluster_id'] = Variable<String>(clusterId.value);
     }
+    if (embedding.present) {
+      map['embedding'] = Variable<String>(embedding.value);
+    }
+    if (manualClusterOverride.present) {
+      map['manual_cluster_override'] = Variable<bool>(
+        manualClusterOverride.value,
+      );
+    }
+    if (groupingExplanation.present) {
+      map['grouping_explanation'] = Variable<String>(groupingExplanation.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -958,6 +1131,9 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
           ..write('atlasX: $atlasX, ')
           ..write('atlasY: $atlasY, ')
           ..write('clusterId: $clusterId, ')
+          ..write('embedding: $embedding, ')
+          ..write('manualClusterOverride: $manualClusterOverride, ')
+          ..write('groupingExplanation: $groupingExplanation, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2114,6 +2290,9 @@ typedef $$EntriesTableCreateCompanionBuilder =
       Value<double?> atlasX,
       Value<double?> atlasY,
       Value<String?> clusterId,
+      Value<String?> embedding,
+      Value<bool> manualClusterOverride,
+      Value<String?> groupingExplanation,
       Value<int> rowid,
     });
 typedef $$EntriesTableUpdateCompanionBuilder =
@@ -2135,6 +2314,9 @@ typedef $$EntriesTableUpdateCompanionBuilder =
       Value<double?> atlasX,
       Value<double?> atlasY,
       Value<String?> clusterId,
+      Value<String?> embedding,
+      Value<bool> manualClusterOverride,
+      Value<String?> groupingExplanation,
       Value<int> rowid,
     });
 
@@ -2229,6 +2411,21 @@ class $$EntriesTableFilterComposer
 
   ColumnFilters<String> get clusterId => $composableBuilder(
     column: $table.clusterId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get embedding => $composableBuilder(
+    column: $table.embedding,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get manualClusterOverride => $composableBuilder(
+    column: $table.manualClusterOverride,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get groupingExplanation => $composableBuilder(
+    column: $table.groupingExplanation,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2326,6 +2523,21 @@ class $$EntriesTableOrderingComposer
     column: $table.clusterId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get embedding => $composableBuilder(
+    column: $table.embedding,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get manualClusterOverride => $composableBuilder(
+    column: $table.manualClusterOverride,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get groupingExplanation => $composableBuilder(
+    column: $table.groupingExplanation,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$EntriesTableAnnotationComposer
@@ -2399,6 +2611,19 @@ class $$EntriesTableAnnotationComposer
 
   GeneratedColumn<String> get clusterId =>
       $composableBuilder(column: $table.clusterId, builder: (column) => column);
+
+  GeneratedColumn<String> get embedding =>
+      $composableBuilder(column: $table.embedding, builder: (column) => column);
+
+  GeneratedColumn<bool> get manualClusterOverride => $composableBuilder(
+    column: $table.manualClusterOverride,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get groupingExplanation => $composableBuilder(
+    column: $table.groupingExplanation,
+    builder: (column) => column,
+  );
 }
 
 class $$EntriesTableTableManager
@@ -2446,6 +2671,9 @@ class $$EntriesTableTableManager
                 Value<double?> atlasX = const Value.absent(),
                 Value<double?> atlasY = const Value.absent(),
                 Value<String?> clusterId = const Value.absent(),
+                Value<String?> embedding = const Value.absent(),
+                Value<bool> manualClusterOverride = const Value.absent(),
+                Value<String?> groupingExplanation = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => EntriesCompanion(
                 id: id,
@@ -2465,6 +2693,9 @@ class $$EntriesTableTableManager
                 atlasX: atlasX,
                 atlasY: atlasY,
                 clusterId: clusterId,
+                embedding: embedding,
+                manualClusterOverride: manualClusterOverride,
+                groupingExplanation: groupingExplanation,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2486,6 +2717,9 @@ class $$EntriesTableTableManager
                 Value<double?> atlasX = const Value.absent(),
                 Value<double?> atlasY = const Value.absent(),
                 Value<String?> clusterId = const Value.absent(),
+                Value<String?> embedding = const Value.absent(),
+                Value<bool> manualClusterOverride = const Value.absent(),
+                Value<String?> groupingExplanation = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => EntriesCompanion.insert(
                 id: id,
@@ -2505,6 +2739,9 @@ class $$EntriesTableTableManager
                 atlasX: atlasX,
                 atlasY: atlasY,
                 clusterId: clusterId,
+                embedding: embedding,
+                manualClusterOverride: manualClusterOverride,
+                groupingExplanation: groupingExplanation,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

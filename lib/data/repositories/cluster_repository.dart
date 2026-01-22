@@ -90,6 +90,32 @@ class ClusterRepository {
     await _db.delete(_db.clusters).go();
   }
 
+  /// Creates or updates a cluster.
+  Future<void> upsert(domain.Cluster cluster) async {
+    await _db.into(_db.clusters).insertOnConflictUpdate(_toCompanion(cluster));
+  }
+
+  /// Finds the cluster containing a specific entry.
+  Future<domain.Cluster?> findClusterForEntry(String entryId) async {
+    final clusters = await getAll();
+    for (final cluster in clusters) {
+      if (cluster.memberIds.contains(entryId)) {
+        return cluster;
+      }
+    }
+    return null;
+  }
+
+  /// Replaces all clusters (used for rebuild operations).
+  Future<void> replaceAll(List<domain.Cluster> clusters) async {
+    await _db.transaction(() async {
+      await _db.delete(_db.clusters).go();
+      for (final cluster in clusters) {
+        await _db.into(_db.clusters).insert(_toCompanion(cluster));
+      }
+    });
+  }
+
   /// Converts a Cluster to a database companion.
   ClustersCompanion _toCompanion(domain.Cluster cluster) {
     return ClustersCompanion.insert(

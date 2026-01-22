@@ -180,6 +180,48 @@ class AtlasPosition {
   String toString() => 'AtlasPosition(x: $x, y: $y, clusterId: $clusterId)';
 }
 
+/// Explains why an entry was grouped with others (for AI explainability).
+class GroupingExplanation {
+  /// IDs of similar entries that influenced this grouping.
+  final List<String> similarEntries;
+
+  /// Common themes/topics found between entries.
+  final List<String> commonThemes;
+
+  /// Human-readable explanation.
+  final String? reason;
+
+  const GroupingExplanation({
+    this.similarEntries = const [],
+    this.commonThemes = const [],
+    this.reason,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'similar_entries': similarEntries,
+        'common_themes': commonThemes,
+        if (reason != null) 'reason': reason,
+      };
+
+  factory GroupingExplanation.fromJson(Map<String, dynamic> json) {
+    return GroupingExplanation(
+      similarEntries: (json['similar_entries'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      commonThemes: (json['common_themes'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      reason: json['reason'] as String?,
+    );
+  }
+
+  @override
+  String toString() =>
+      'GroupingExplanation(similarEntries: ${similarEntries.length}, themes: $commonThemes)';
+}
+
 /// A diary entry - the core domain object.
 ///
 /// Required for diary usability even without atlas:
@@ -187,6 +229,9 @@ class AtlasPosition {
 ///
 /// Atlas-specific (derived, not authoritative):
 /// - atlasPosition (x, y, clusterId)
+///
+/// AI-specific (opt-in features):
+/// - embedding, manualClusterOverride, groupingExplanation
 class Entry {
   final String id;
   final DateTime occurredAt;
@@ -201,6 +246,17 @@ class Entry {
   final List<Photo> photos;
   final AtlasPosition? atlasPosition;
 
+  // AI features
+  /// Text embedding vector (null if AI is disabled or not yet computed).
+  final List<double>? embedding;
+
+  /// Whether the user manually assigned this entry's cluster.
+  /// If true, AI will not reassign it.
+  final bool manualClusterOverride;
+
+  /// Explanation for why this entry was grouped (for explainability).
+  final GroupingExplanation? groupingExplanation;
+
   Entry({
     required this.id,
     required this.occurredAt,
@@ -214,6 +270,9 @@ class Entry {
     Symbol? symbol,
     List<Photo>? photos,
     this.atlasPosition,
+    this.embedding,
+    this.manualClusterOverride = false,
+    this.groupingExplanation,
   })  : tags = List.unmodifiable(tags ?? const []),
         objects = List.unmodifiable(objects ?? const []),
         symbol = symbol ?? Symbol.defaultSymbol,
@@ -259,6 +318,9 @@ class Entry {
     Symbol? symbol,
     List<Photo>? photos,
     AtlasPosition? atlasPosition,
+    List<double>? embedding,
+    bool? manualClusterOverride,
+    GroupingExplanation? groupingExplanation,
   }) {
     return Entry(
       id: id ?? this.id,
@@ -273,6 +335,9 @@ class Entry {
       symbol: symbol ?? this.symbol,
       photos: photos ?? this.photos,
       atlasPosition: atlasPosition ?? this.atlasPosition,
+      embedding: embedding ?? this.embedding,
+      manualClusterOverride: manualClusterOverride ?? this.manualClusterOverride,
+      groupingExplanation: groupingExplanation ?? this.groupingExplanation,
     );
   }
 

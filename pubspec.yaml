@@ -29,6 +29,9 @@ dependencies:
   # Backup (ZIP + checksums)
   archive: ^4.0.4
   crypto: ^3.0.6
+  shared_preferences: ^2.3.4
+  file_picker: ^8.1.7
+  share_plus: ^10.1.4
 
   # State management
   flutter_riverpod: ^2.6.1

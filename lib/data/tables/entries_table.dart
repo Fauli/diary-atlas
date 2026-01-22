@@ -31,6 +31,19 @@ class Entries extends Table {
   RealColumn get atlasY => real().nullable()();
   TextColumn get clusterId => text().nullable()();
 
+  // AI features
+  /// Text embedding as comma-separated floats (null if not computed).
+  TextColumn get embedding => text().nullable()();
+
+  /// Whether the user manually assigned this entry to a cluster.
+  /// If true, AI will not reassign it.
+  BoolColumn get manualClusterOverride =>
+      boolean().withDefault(const Constant(false))();
+
+  /// JSON explaining why this entry was grouped (for explainability).
+  /// Format: {"similar_entries": [...], "common_themes": [...], "reason": "..."}
+  TextColumn get groupingExplanation => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../atlas/placement_service.dart';
+import '../../data/repositories/cluster_repository.dart';
 import '../../data/repositories/entry_repository.dart';
 import '../../domain/entry.dart';
 import '../../main.dart';
@@ -12,6 +14,22 @@ import 'entry_editor_screen.dart';
 final entryRepositoryProvider = Provider<EntryRepository>((ref) {
   final db = ref.watch(databaseProvider);
   return EntryRepository(db);
+});
+
+/// Provider for the cluster repository.
+final clusterRepositoryProvider = Provider<ClusterRepository>((ref) {
+  final db = ref.watch(databaseProvider);
+  return ClusterRepository(db);
+});
+
+/// Provider for the placement service.
+final placementServiceProvider = Provider<PlacementService>((ref) {
+  final entryRepo = ref.watch(entryRepositoryProvider);
+  final clusterRepo = ref.watch(clusterRepositoryProvider);
+  return PlacementService(
+    entryRepository: entryRepo,
+    clusterRepository: clusterRepo,
+  );
 });
 
 /// Provider for the list of entries.

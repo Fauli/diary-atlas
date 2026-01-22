@@ -1,0 +1,136 @@
+import '../data/repositories/cluster_repository.dart';
+import '../data/repositories/entry_repository.dart';
+import '../domain/cluster.dart';
+import '../domain/entry.dart';
+import 'clustering.dart';
+import 'layout.dart';
+
+/// Service for placing entries in the atlas.
+///
+/// Coordinates clustering and layout to assign positions to new entries.
+class PlacementService {
+  final EntryRepository _entryRepository;
+  final ClusterRepository _clusterRepository;
+
+  PlacementService({
+    required EntryRepository entryRepository,
+    required ClusterRepository clusterRepository,
+  })  : _entryRepository = entryRepository,
+        _clusterRepository = clusterRepository;
+
+  /// Places a new entry in the atlas.
+  ///
+  /// 1. Assigns the entry to a cluster (or creates a new one)
+  /// 2. Computes a position for the entry
+  /// 3. Updates the entry and cluster in the database
+  ///
+  /// Returns the entry with its atlas position set.
+  Future<Entry> placeEntry(Entry entry) async {
+    // Get existing data
+    final allEntries = await _entryRepository.getAll();
+    final existingClusters = await _clusterRepository.getAll();
+
+    // Assign to cluster
+    final clusterResult = ClusteringService.assignToCluster(
+      entry: entry,
+      existingClusters: existingClusters,
+      allEntries: allEntries,
+    );
+
+    // Compute position
+    final position = LayoutService.placeNewEntry(
+      entry: entry,
+      cluster: clusterResult.cluster,
+      existingEntries: allEntries,
+      existingClusters: existingClusters,
+    );
+
+    // Update cluster centroid if new cluster
+    Cluster cluster = clusterResult.cluster;
+    if (clusterResult.isNewCluster) {
+      cluster = cluster.updateCentroid(position.x, position.y);
+    }
+
+    // Save/update cluster
+    await _clusterRepository.upsert(cluster);
+
+    // Update entry with position
+    await _entryRepository.updateAtlasPosition(
+      entry.id,
+      x: position.x,
+      y: position.y,
+      clusterId: cluster.id,
+    );
+
+    // Return entry with updated position
+    return entry.copyWith(
+      atlasPosition: AtlasPosition(
+        x: position.x,
+        y: position.y,
+        clusterId: cluster.id,
+      ),
+    );
+  }
+
+  /// Re-places an entry after it has been edited.
+  ///
+  /// May move the entry to a different cluster if similarity changed significantly.
+  Future<Entry> replaceEntry(Entry entry) async {
+    // Remove from current cluster
+    final currentCluster = await _clusterRepository.findClusterForEntry(entry.id);
+    if (currentCluster != null) {
+      await _clusterRepository.removeMember(currentCluster.id, entry.id);
+
+      // Clean up empty cluster
+      if (currentCluster.memberIds.length <= 1) {
+        await _clusterRepository.delete(currentCluster.id);
+      }
+    }
+
+    // Re-place the entry
+    return placeEntry(entry);
+  }
+
+  /// Removes an entry from the atlas (when deleted).
+  Future<void> removeEntry(String entryId) async {
+    final cluster = await _clusterRepository.findClusterForEntry(entryId);
+    if (cluster != null) {
+      await _clusterRepository.removeMember(cluster.id, entryId);
+
+      // Clean up empty cluster
+      if (cluster.memberIds.length <= 1) {
+        await _clusterRepository.delete(cluster.id);
+      }
+    }
+  }
+
+  /// Rebuilds the entire atlas layout from scratch.
+  ///
+  /// Use only for recovery or when cluster data is corrupted.
+  Future<void> rebuildAll() async {
+    final entries = await _entryRepository.getAll();
+
+    // Clear existing clusters
+    await _clusterRepository.deleteAll();
+
+    // Place each entry
+    for (final entry in entries) {
+      await placeEntry(entry);
+    }
+  }
+
+  /// Places all entries that don't have positions yet.
+  Future<int> placeUnpositionedEntries() async {
+    final entries = await _entryRepository.getAll();
+    int placed = 0;
+
+    for (final entry in entries) {
+      if (entry.atlasPosition == null) {
+        await placeEntry(entry);
+        placed++;
+      }
+    }
+
+    return placed;
+  }
+}

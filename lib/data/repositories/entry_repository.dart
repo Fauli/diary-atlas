@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../domain/entry.dart' as domain;
+import '../../domain/filter.dart';
 import '../db.dart';
 
 /// Repository for diary entries.
@@ -135,6 +136,67 @@ class EntryRepository {
     return entries;
   }
 
+  /// Gets entries matching filter criteria.
+  Future<List<domain.Entry>> getFiltered(FilterCriteria filter) async {
+    // Start with all entries or search results
+    List<domain.Entry> entries;
+    if (filter.searchQuery != null && filter.searchQuery!.isNotEmpty) {
+      entries = await search(filter.searchQuery!);
+    } else {
+      entries = await getAll();
+    }
+
+    // Apply date range filter
+    if (filter.dateRange != null) {
+      entries = entries.where((e) {
+        return filter.dateRange!.contains(e.occurredAt);
+      }).toList();
+    }
+
+    // Apply mood area filter
+    if (filter.moodArea != null) {
+      entries = entries.where((e) {
+        return filter.moodArea!.contains(e.mood.valence, e.mood.arousal);
+      }).toList();
+    }
+
+    // Apply tag filter
+    if (filter.tags.isNotEmpty) {
+      entries = entries.where((e) {
+        return filter.tags.any((tag) => e.tags.contains(tag));
+      }).toList();
+    }
+
+    return entries;
+  }
+
+  /// Gets all unique tags used in entries.
+  Future<List<String>> getAllTags() async {
+    final rows = await _db.select(_db.entries).get();
+    final tags = <String>{};
+    for (final row in rows) {
+      final entryTags = (jsonDecode(row.tags) as List).cast<String>();
+      tags.addAll(entryTags);
+    }
+    final sorted = tags.toList()..sort();
+    return sorted;
+  }
+
+  /// Gets entries for a specific month (for calendar view).
+  Future<Map<int, List<domain.Entry>>> getEntriesByMonth(
+      int year, int month) async {
+    final start = DateTime(year, month, 1);
+    final end = DateTime(year, month + 1, 1);
+    final entries = await getByDateRange(start, end);
+
+    final byDay = <int, List<domain.Entry>>{};
+    for (final entry in entries) {
+      final day = entry.occurredAt.day;
+      byDay.putIfAbsent(day, () => []).add(entry);
+    }
+    return byDay;
+  }
+
   /// Updates the atlas position for an entry.
   Future<void> updateAtlasPosition(
     String id, {
@@ -172,6 +234,13 @@ class EntryRepository {
       atlasX: Value(entry.atlasPosition?.x),
       atlasY: Value(entry.atlasPosition?.y),
       clusterId: Value(entry.atlasPosition?.clusterId),
+      embedding: Value(entry.embedding?.map((v) => v.toStringAsFixed(6)).join(',')),
+      manualClusterOverride: Value(entry.manualClusterOverride),
+      groupingExplanation: Value(
+        entry.groupingExplanation != null
+            ? jsonEncode(entry.groupingExplanation!.toJson())
+            : null,
+      ),
     );
   }
 
@@ -196,6 +265,27 @@ class EntryRepository {
       );
     }
 
+    // Parse embedding from comma-separated string
+    List<double>? embedding;
+    if (row.embedding != null && row.embedding!.isNotEmpty) {
+      try {
+        embedding = row.embedding!.split(',').map((s) => double.parse(s)).toList();
+      } catch (_) {
+        embedding = null;
+      }
+    }
+
+    // Parse grouping explanation from JSON
+    domain.GroupingExplanation? groupingExplanation;
+    if (row.groupingExplanation != null && row.groupingExplanation!.isNotEmpty) {
+      try {
+        final json = jsonDecode(row.groupingExplanation!) as Map<String, dynamic>;
+        groupingExplanation = domain.GroupingExplanation.fromJson(json);
+      } catch (_) {
+        groupingExplanation = null;
+      }
+    }
+
     return domain.Entry(
       id: row.id,
       occurredAt: row.occurredAt,
@@ -215,6 +305,44 @@ class EntryRepository {
           : domain.Symbol.doodle(row.symbolDoodleSvg),
       photos: photos,
       atlasPosition: atlasPosition,
+      embedding: embedding,
+      manualClusterOverride: row.manualClusterOverride,
+      groupingExplanation: groupingExplanation,
+    );
+  }
+
+  /// Updates the embedding for an entry.
+  Future<void> updateEmbedding(String id, List<double>? embedding) async {
+    await (_db.update(_db.entries)..where((e) => e.id.equals(id))).write(
+      EntriesCompanion(
+        embedding: Value(embedding?.map((v) => v.toStringAsFixed(6)).join(',')),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Sets the manual cluster override flag for an entry.
+  Future<void> setManualClusterOverride(String id, bool override) async {
+    await (_db.update(_db.entries)..where((e) => e.id.equals(id))).write(
+      EntriesCompanion(
+        manualClusterOverride: Value(override),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Updates the grouping explanation for an entry.
+  Future<void> updateGroupingExplanation(
+    String id,
+    domain.GroupingExplanation? explanation,
+  ) async {
+    await (_db.update(_db.entries)..where((e) => e.id.equals(id))).write(
+      EntriesCompanion(
+        groupingExplanation: Value(
+          explanation != null ? jsonEncode(explanation.toJson()) : null,
+        ),
+        updatedAt: Value(DateTime.now()),
+      ),
     );
   }
 }
