@@ -1,0 +1,55 @@
+name: diary_atlas
+description: "Memory Atlas Diary - A private, beautiful diary where entries become an explorable atlas of moments."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+
+  # Database (SQLite via drift)
+  drift: ^2.22.1
+  sqlite3_flutter_libs: ^0.5.28
+
+  # Utilities
+  uuid: ^4.5.1
+  path_provider: ^2.1.5
+  path: ^1.9.1
+  intl: ^0.20.2
+
+  # Photo handling
+  image: ^4.5.2
+  photo_manager: ^3.6.3
+
+  # Backup (ZIP + checksums)
+  archive: ^4.0.4
+  crypto: ^3.0.6
+
+  # State management
+  flutter_riverpod: ^2.6.1
+  riverpod_annotation: ^2.6.1
+
+  # UI helpers
+  go_router: ^15.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+  # Drift code generation
+  drift_dev: ^2.22.1
+  build_runner: ^2.4.14
+
+  # Riverpod code generation
+  riverpod_generator: ^2.6.3
+  custom_lint: ^0.7.5
+  riverpod_lint: ^2.6.3
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,36 @@
+import 'package:drift/drift.dart';
+
+/// Table for diary entries.
+///
+/// Photos are stored in a separate table with a foreign key reference.
+/// Atlas position fields (x, y, clusterId) are nullable as they are derived.
+class Entries extends Table {
+  TextColumn get id => text()();
+  DateTimeColumn get occurredAt => dateTime()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  TextColumn get title => text().nullable()();
+  TextColumn get body => text().nullable()();
+
+  // Mood (valence-arousal model)
+  RealColumn get moodValence => real()();
+  RealColumn get moodArousal => real()();
+  TextColumn get moodLabel => text().nullable()();
+
+  // Tags and objects as JSON arrays
+  TextColumn get tags => text().withDefault(const Constant('[]'))();
+  TextColumn get objects => text().withDefault(const Constant('[]'))();
+
+  // Symbol
+  TextColumn get symbolType => text().withDefault(const Constant('glyph'))();
+  TextColumn get symbolGlyphId => text().nullable()();
+  TextColumn get symbolDoodleSvg => text().nullable()();
+
+  // Atlas position (derived, nullable)
+  RealColumn get atlasX => real().nullable()();
+  RealColumn get atlasY => real().nullable()();
+  TextColumn get clusterId => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}

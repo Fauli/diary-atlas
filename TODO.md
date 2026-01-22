@@ -5,19 +5,19 @@ See `PLAN.md` for product vision and `CLAUDE.md` for architecture rules.
 
 ---
 
-## Milestone 1 — Project Skeleton + Local DB
+## Milestone 1 — Project Skeleton + Local DB ✅ COMPLETE
 
 ### 1.1 Flutter Project Setup
-- [ ] Create Flutter project (`flutter create --org com.memoryatlas diary_atlas`)
-- [ ] Configure `pubspec.yaml` with core dependencies:
-  - [ ] `drift` + `drift_dev` + `sqlite3_flutter_libs` (SQLite)
-  - [ ] `uuid` (ID generation)
-  - [ ] `path_provider` (file paths)
-  - [ ] `image` (photo processing)
-  - [ ] `photo_manager` (gallery access)
-  - [ ] `archive` (ZIP for backups)
-  - [ ] `crypto` (checksums)
-- [ ] Set up folder structure per CLAUDE.md:
+- [x] Create Flutter project (`flutter create --org com.memoryatlas diary_atlas`)
+- [x] Configure `pubspec.yaml` with core dependencies:
+  - [x] `drift` + `drift_dev` + `sqlite3_flutter_libs` (SQLite)
+  - [x] `uuid` (ID generation)
+  - [x] `path_provider` (file paths)
+  - [x] `image` (photo processing)
+  - [x] `photo_manager` (gallery access)
+  - [x] `archive` (ZIP for backups)
+  - [x] `crypto` (checksums)
+- [x] Set up folder structure per CLAUDE.md:
   ```
   lib/
     data/
@@ -27,57 +27,57 @@ See `PLAN.md` for product vision and `CLAUDE.md` for architecture rules.
     backup/
     ui/
   ```
-- [ ] Configure analysis_options.yaml (strict mode)
-- [ ] Add .gitignore for Flutter
+- [x] Configure analysis_options.yaml (strict mode)
+- [x] Add .gitignore for Flutter
 
 ### 1.2 Domain Layer (No Flutter imports)
-- [ ] Create `lib/domain/entry.dart`
-  - [ ] Entry class (immutable)
-  - [ ] Mood value object (valence, arousal, label)
-  - [ ] Photo value object (id, path, thumbPath, dimensions)
-  - [ ] Symbol value object (type: glyph | doodle, data)
-- [ ] Create `lib/domain/cluster.dart`
-  - [ ] Cluster class (immutable)
-  - [ ] ClusterStyle value object (palette, regionType)
+- [x] Create `lib/domain/entry.dart`
+  - [x] Entry class (immutable)
+  - [x] Mood value object (valence, arousal, label)
+  - [x] Photo value object (id, path, thumbPath, dimensions)
+  - [x] Symbol value object (type: glyph | doodle, data)
+- [x] Create `lib/domain/cluster.dart`
+  - [x] Cluster class (immutable)
+  - [x] ClusterStyle value object (palette, regionType)
 
 ### 1.3 Database Layer (drift + SQLite)
-- [ ] Create `lib/data/db.dart`
-  - [ ] Define drift database class
-  - [ ] Enable WAL mode
-  - [ ] Configure FTS5 for full-text search
-- [ ] Create `lib/data/tables/entries_table.dart`
-- [ ] Create `lib/data/tables/photos_table.dart`
-- [ ] Create `lib/data/tables/clusters_table.dart`
-- [ ] Create `lib/data/migrations/` structure
-  - [ ] Initial schema migration (v1)
-- [ ] Create `lib/data/repositories/entry_repository.dart`
-  - [ ] create(Entry)
-  - [ ] update(Entry)
-  - [ ] delete(id)
-  - [ ] getById(id)
-  - [ ] getAll()
-  - [ ] watchAll() (stream)
+- [x] Create `lib/data/db.dart`
+  - [x] Define drift database class
+  - [x] Enable WAL mode
+  - [x] Configure FTS5 for full-text search
+- [x] Create `lib/data/tables/entries_table.dart`
+- [x] Create `lib/data/tables/photos_table.dart`
+- [x] Create `lib/data/tables/clusters_table.dart`
+- [x] Create `lib/data/migrations/` structure
+  - [x] Initial schema migration (v1)
+- [x] Create `lib/data/repositories/entry_repository.dart`
+  - [x] create(Entry)
+  - [x] update(Entry)
+  - [x] delete(id)
+  - [x] getById(id)
+  - [x] getAll()
+  - [x] watchAll() (stream)
 
 ### 1.4 Photo Pipeline
-- [ ] Create `lib/data/services/photo_service.dart`
-  - [ ] copyPhotoToAppStorage(sourcePath) → storedPath
-  - [ ] generateThumbnail(originalPath) → thumbPath
-  - [ ] deletePhoto(id) (removes original + thumb)
-- [ ] Set up directory structure on first run:
-  - [ ] `app_data/photos/`
-  - [ ] `app_data/thumbs/`
-  - [ ] `app_data/doodles/`
-  - [ ] `app_data/backups/auto/`
-  - [ ] `app_data/backups/manual/`
+- [x] Create `lib/data/services/photo_service.dart`
+  - [x] copyPhotoToAppStorage(sourcePath) → storedPath
+  - [x] generateThumbnail(originalPath) → thumbPath
+  - [x] deletePhoto(id) (removes original + thumb)
+- [x] Set up directory structure on first run:
+  - [x] `app_data/photos/`
+  - [x] `app_data/thumbs/`
+  - [x] `app_data/doodles/`
+  - [x] `app_data/backups/auto/`
+  - [x] `app_data/backups/manual/`
 
 ### 1.5 Basic App Shell
-- [ ] Create `lib/main.dart` with database initialization
-- [ ] Create placeholder screens:
-  - [ ] `lib/ui/diary/diary_screen.dart` (entry list)
-  - [ ] `lib/ui/diary/entry_editor_screen.dart`
-  - [ ] `lib/ui/atlas/atlas_screen.dart` (placeholder)
-  - [ ] `lib/ui/settings/settings_screen.dart` (placeholder)
-- [ ] Set up basic navigation (bottom nav or drawer)
+- [x] Create `lib/main.dart` with database initialization
+- [x] Create placeholder screens:
+  - [x] `lib/ui/diary/diary_screen.dart` (entry list)
+  - [x] `lib/ui/diary/entry_editor_screen.dart`
+  - [x] `lib/ui/atlas/atlas_screen.dart` (placeholder)
+  - [x] `lib/ui/settings/settings_screen.dart` (placeholder)
+- [x] Set up basic navigation (bottom nav or drawer)
 
 **Acceptance:** Create/edit/delete entry with photos; data persists across app restart.
 
