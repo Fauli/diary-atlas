@@ -223,6 +223,21 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _isPersonalMeta = const VerificationMeta(
+    'isPersonal',
+  );
+  @override
+  late final GeneratedColumn<bool> isPersonal = GeneratedColumn<bool>(
+    'is_personal',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_personal" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -245,6 +260,7 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
     embedding,
     manualClusterOverride,
     groupingExplanation,
+    isPersonal,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -405,6 +421,12 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
         ),
       );
     }
+    if (data.containsKey('is_personal')) {
+      context.handle(
+        _isPersonalMeta,
+        isPersonal.isAcceptableOrUnknown(data['is_personal']!, _isPersonalMeta),
+      );
+    }
     return context;
   }
 
@@ -494,6 +516,10 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
         DriftSqlType.string,
         data['${effectivePrefix}grouping_explanation'],
       ),
+      isPersonal: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_personal'],
+      )!,
     );
   }
 
@@ -532,6 +558,10 @@ class Entry extends DataClass implements Insertable<Entry> {
   /// JSON explaining why this entry was grouped (for explainability).
   /// Format: {"similar_entries": [...], "common_themes": [...], "reason": "..."}
   final String? groupingExplanation;
+
+  /// Whether this entry is personal/private.
+  /// Personal entries are hidden from widgets and other public surfaces.
+  final bool isPersonal;
   const Entry({
     required this.id,
     required this.occurredAt,
@@ -553,6 +583,7 @@ class Entry extends DataClass implements Insertable<Entry> {
     this.embedding,
     required this.manualClusterOverride,
     this.groupingExplanation,
+    required this.isPersonal,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -597,6 +628,7 @@ class Entry extends DataClass implements Insertable<Entry> {
     if (!nullToAbsent || groupingExplanation != null) {
       map['grouping_explanation'] = Variable<String>(groupingExplanation);
     }
+    map['is_personal'] = Variable<bool>(isPersonal);
     return map;
   }
 
@@ -640,6 +672,7 @@ class Entry extends DataClass implements Insertable<Entry> {
       groupingExplanation: groupingExplanation == null && nullToAbsent
           ? const Value.absent()
           : Value(groupingExplanation),
+      isPersonal: Value(isPersonal),
     );
   }
 
@@ -673,6 +706,7 @@ class Entry extends DataClass implements Insertable<Entry> {
       groupingExplanation: serializer.fromJson<String?>(
         json['groupingExplanation'],
       ),
+      isPersonal: serializer.fromJson<bool>(json['isPersonal']),
     );
   }
   @override
@@ -699,6 +733,7 @@ class Entry extends DataClass implements Insertable<Entry> {
       'embedding': serializer.toJson<String?>(embedding),
       'manualClusterOverride': serializer.toJson<bool>(manualClusterOverride),
       'groupingExplanation': serializer.toJson<String?>(groupingExplanation),
+      'isPersonal': serializer.toJson<bool>(isPersonal),
     };
   }
 
@@ -723,6 +758,7 @@ class Entry extends DataClass implements Insertable<Entry> {
     Value<String?> embedding = const Value.absent(),
     bool? manualClusterOverride,
     Value<String?> groupingExplanation = const Value.absent(),
+    bool? isPersonal,
   }) => Entry(
     id: id ?? this.id,
     occurredAt: occurredAt ?? this.occurredAt,
@@ -750,6 +786,7 @@ class Entry extends DataClass implements Insertable<Entry> {
     groupingExplanation: groupingExplanation.present
         ? groupingExplanation.value
         : this.groupingExplanation,
+    isPersonal: isPersonal ?? this.isPersonal,
   );
   Entry copyWithCompanion(EntriesCompanion data) {
     return Entry(
@@ -789,6 +826,9 @@ class Entry extends DataClass implements Insertable<Entry> {
       groupingExplanation: data.groupingExplanation.present
           ? data.groupingExplanation.value
           : this.groupingExplanation,
+      isPersonal: data.isPersonal.present
+          ? data.isPersonal.value
+          : this.isPersonal,
     );
   }
 
@@ -814,13 +854,14 @@ class Entry extends DataClass implements Insertable<Entry> {
           ..write('clusterId: $clusterId, ')
           ..write('embedding: $embedding, ')
           ..write('manualClusterOverride: $manualClusterOverride, ')
-          ..write('groupingExplanation: $groupingExplanation')
+          ..write('groupingExplanation: $groupingExplanation, ')
+          ..write('isPersonal: $isPersonal')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     occurredAt,
     createdAt,
@@ -841,7 +882,8 @@ class Entry extends DataClass implements Insertable<Entry> {
     embedding,
     manualClusterOverride,
     groupingExplanation,
-  );
+    isPersonal,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -865,7 +907,8 @@ class Entry extends DataClass implements Insertable<Entry> {
           other.clusterId == this.clusterId &&
           other.embedding == this.embedding &&
           other.manualClusterOverride == this.manualClusterOverride &&
-          other.groupingExplanation == this.groupingExplanation);
+          other.groupingExplanation == this.groupingExplanation &&
+          other.isPersonal == this.isPersonal);
 }
 
 class EntriesCompanion extends UpdateCompanion<Entry> {
@@ -889,6 +932,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
   final Value<String?> embedding;
   final Value<bool> manualClusterOverride;
   final Value<String?> groupingExplanation;
+  final Value<bool> isPersonal;
   final Value<int> rowid;
   const EntriesCompanion({
     this.id = const Value.absent(),
@@ -911,6 +955,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     this.embedding = const Value.absent(),
     this.manualClusterOverride = const Value.absent(),
     this.groupingExplanation = const Value.absent(),
+    this.isPersonal = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   EntriesCompanion.insert({
@@ -934,6 +979,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     this.embedding = const Value.absent(),
     this.manualClusterOverride = const Value.absent(),
     this.groupingExplanation = const Value.absent(),
+    this.isPersonal = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        occurredAt = Value(occurredAt),
@@ -962,6 +1008,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     Expression<String>? embedding,
     Expression<bool>? manualClusterOverride,
     Expression<String>? groupingExplanation,
+    Expression<bool>? isPersonal,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -987,6 +1034,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
         'manual_cluster_override': manualClusterOverride,
       if (groupingExplanation != null)
         'grouping_explanation': groupingExplanation,
+      if (isPersonal != null) 'is_personal': isPersonal,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1012,6 +1060,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     Value<String?>? embedding,
     Value<bool>? manualClusterOverride,
     Value<String?>? groupingExplanation,
+    Value<bool>? isPersonal,
     Value<int>? rowid,
   }) {
     return EntriesCompanion(
@@ -1036,6 +1085,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
       manualClusterOverride:
           manualClusterOverride ?? this.manualClusterOverride,
       groupingExplanation: groupingExplanation ?? this.groupingExplanation,
+      isPersonal: isPersonal ?? this.isPersonal,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1105,6 +1155,9 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     if (groupingExplanation.present) {
       map['grouping_explanation'] = Variable<String>(groupingExplanation.value);
     }
+    if (isPersonal.present) {
+      map['is_personal'] = Variable<bool>(isPersonal.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1134,6 +1187,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
           ..write('embedding: $embedding, ')
           ..write('manualClusterOverride: $manualClusterOverride, ')
           ..write('groupingExplanation: $groupingExplanation, ')
+          ..write('isPersonal: $isPersonal, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2293,6 +2347,7 @@ typedef $$EntriesTableCreateCompanionBuilder =
       Value<String?> embedding,
       Value<bool> manualClusterOverride,
       Value<String?> groupingExplanation,
+      Value<bool> isPersonal,
       Value<int> rowid,
     });
 typedef $$EntriesTableUpdateCompanionBuilder =
@@ -2317,6 +2372,7 @@ typedef $$EntriesTableUpdateCompanionBuilder =
       Value<String?> embedding,
       Value<bool> manualClusterOverride,
       Value<String?> groupingExplanation,
+      Value<bool> isPersonal,
       Value<int> rowid,
     });
 
@@ -2426,6 +2482,11 @@ class $$EntriesTableFilterComposer
 
   ColumnFilters<String> get groupingExplanation => $composableBuilder(
     column: $table.groupingExplanation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isPersonal => $composableBuilder(
+    column: $table.isPersonal,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2538,6 +2599,11 @@ class $$EntriesTableOrderingComposer
     column: $table.groupingExplanation,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get isPersonal => $composableBuilder(
+    column: $table.isPersonal,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$EntriesTableAnnotationComposer
@@ -2624,6 +2690,11 @@ class $$EntriesTableAnnotationComposer
     column: $table.groupingExplanation,
     builder: (column) => column,
   );
+
+  GeneratedColumn<bool> get isPersonal => $composableBuilder(
+    column: $table.isPersonal,
+    builder: (column) => column,
+  );
 }
 
 class $$EntriesTableTableManager
@@ -2674,6 +2745,7 @@ class $$EntriesTableTableManager
                 Value<String?> embedding = const Value.absent(),
                 Value<bool> manualClusterOverride = const Value.absent(),
                 Value<String?> groupingExplanation = const Value.absent(),
+                Value<bool> isPersonal = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => EntriesCompanion(
                 id: id,
@@ -2696,6 +2768,7 @@ class $$EntriesTableTableManager
                 embedding: embedding,
                 manualClusterOverride: manualClusterOverride,
                 groupingExplanation: groupingExplanation,
+                isPersonal: isPersonal,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2720,6 +2793,7 @@ class $$EntriesTableTableManager
                 Value<String?> embedding = const Value.absent(),
                 Value<bool> manualClusterOverride = const Value.absent(),
                 Value<String?> groupingExplanation = const Value.absent(),
+                Value<bool> isPersonal = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => EntriesCompanion.insert(
                 id: id,
@@ -2742,6 +2816,7 @@ class $$EntriesTableTableManager
                 embedding: embedding,
                 manualClusterOverride: manualClusterOverride,
                 groupingExplanation: groupingExplanation,
+                isPersonal: isPersonal,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

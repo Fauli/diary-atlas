@@ -367,9 +367,10 @@ See `PLAN.md` for product vision and `CLAUDE.md` for architecture rules.
 
 ## Post-MVP (Future)
 
-- [ ] "Year constellation" highlight view
-- [ ] Printable atlas poster export (PDF)
+- [x] "Year constellation" highlight view (spiral galaxy layout, mood-colored stars, twinkle animation)
+- [x] Printable atlas poster export (PDF) - spiral layout, multiple styles (colorful/minimal/warm), paper sizes
 - [x] Import/merge mode (vs replace-only)
+- [x] Personal entries flag - mark entries as personal to hide from widgets
 - [ ] Widget for home screen
 - [ ] Nicer design
 

@@ -189,6 +189,20 @@ class EntryRepository {
     return entries;
   }
 
+  /// Gets all public (non-personal) entries, ordered by occurredAt descending.
+  /// Use this for widgets and other public surfaces.
+  Future<List<domain.Entry>> getPublicEntries() async {
+    final rows = await (_db.select(_db.entries)
+          ..where((e) => e.isPersonal.equals(false))
+          ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
+        .get();
+
+    final entryIds = rows.map((r) => r.id).toList();
+    final photoMap = await _fetchPhotosForEntries(entryIds);
+
+    return rows.map((row) => _fromRow(row, photoMap[row.id] ?? [])).toList();
+  }
+
   /// Gets all unique tags used in entries.
   Future<List<String>> getAllTags() async {
     final rows = await _db.select(_db.entries).get();
@@ -261,6 +275,7 @@ class EntryRepository {
             ? jsonEncode(entry.groupingExplanation!.toJson())
             : null,
       ),
+      isPersonal: Value(entry.isPersonal),
     );
   }
 
@@ -325,6 +340,7 @@ class EntryRepository {
           : domain.Symbol.doodle(row.symbolDoodleSvg),
       photos: photos,
       atlasPosition: atlasPosition,
+      isPersonal: row.isPersonal,
       embedding: embedding,
       manualClusterOverride: row.manualClusterOverride,
       groupingExplanation: groupingExplanation,

@@ -13,6 +13,7 @@ import '../../backup/importer.dart';
 import '../../backup/integrity.dart' show BackupManifest;
 import '../../main.dart' show backupServiceProvider, databaseProvider;
 import '../diary/diary_screen.dart' show placementServiceProvider;
+import '../export/poster_export_screen.dart';
 
 /// Settings screen with backup, AI, and appearance options.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -251,6 +252,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   )
                 : const Icon(Icons.refresh),
             onTap: _isRebuilding ? null : _rebuildAtlas,
+          ),
+          ListTile(
+            leading: const Icon(Icons.picture_as_pdf_outlined),
+            title: const Text('Export Poster'),
+            subtitle: const Text('Generate a printable PDF of your atlas'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (context) => const PosterExportScreen(),
+                ),
+              );
+            },
           ),
           const Divider(),
 

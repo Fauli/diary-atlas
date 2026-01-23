@@ -232,6 +232,9 @@ class GroupingExplanation {
 ///
 /// AI-specific (opt-in features):
 /// - embedding, manualClusterOverride, groupingExplanation
+///
+/// Privacy:
+/// - isPersonal: if true, entry is hidden from widgets and public surfaces
 class Entry {
   final String id;
   final DateTime occurredAt;
@@ -245,6 +248,10 @@ class Entry {
   final Symbol symbol;
   final List<Photo> photos;
   final AtlasPosition? atlasPosition;
+
+  /// Whether this entry is personal/private.
+  /// Personal entries are hidden from widgets and other public surfaces.
+  final bool isPersonal;
 
   // AI features
   /// Text embedding vector (null if AI is disabled or not yet computed).
@@ -270,6 +277,7 @@ class Entry {
     Symbol? symbol,
     List<Photo>? photos,
     this.atlasPosition,
+    this.isPersonal = false,
     this.embedding,
     this.manualClusterOverride = false,
     this.groupingExplanation,
@@ -318,6 +326,7 @@ class Entry {
     Symbol? symbol,
     List<Photo>? photos,
     AtlasPosition? atlasPosition,
+    bool? isPersonal,
     List<double>? embedding,
     bool? manualClusterOverride,
     GroupingExplanation? groupingExplanation,
@@ -335,6 +344,7 @@ class Entry {
       symbol: symbol ?? this.symbol,
       photos: photos ?? this.photos,
       atlasPosition: atlasPosition ?? this.atlasPosition,
+      isPersonal: isPersonal ?? this.isPersonal,
       embedding: embedding ?? this.embedding,
       manualClusterOverride: manualClusterOverride ?? this.manualClusterOverride,
       groupingExplanation: groupingExplanation ?? this.groupingExplanation,

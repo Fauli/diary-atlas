@@ -213,6 +213,15 @@ class _EntryCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (entry.isPersonal)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Icon(
+                              Icons.lock,
+                              size: 14,
+                              color: theme.colorScheme.outline,
+                            ),
+                          ),
                         if (entry.hasPhotos)
                           Icon(
                             Icons.photo_outlined,

@@ -46,6 +46,10 @@ dependencies:
   # Typography
   google_fonts: ^6.1.0
 
+  # PDF generation
+  pdf: ^3.11.2
+  printing: ^5.13.4
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

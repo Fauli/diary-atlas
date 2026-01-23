@@ -27,6 +27,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
 
   late double _valence;
   late double _arousal;
+  late bool _isPersonal;
 
   bool _isSaving = false;
   bool _isImportingPhotos = false;
@@ -45,6 +46,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
   late String _originalTags;
   late double _originalValence;
   late double _originalArousal;
+  late bool _originalIsPersonal;
 
   bool get _isEditing => widget.entry != null;
 
@@ -55,6 +57,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     if (_tagsController.text != _originalTags) return true;
     if (_valence != _originalValence) return true;
     if (_arousal != _originalArousal) return true;
+    if (_isPersonal != _originalIsPersonal) return true;
     if (_pendingPhotoPaths.isNotEmpty) return true;
     if (_photosToRemove.isNotEmpty) return true;
     return false;
@@ -69,6 +72,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
         TextEditingController(text: widget.entry?.tags.join(', ') ?? '');
     _valence = widget.entry?.mood.valence ?? 0.0;
     _arousal = widget.entry?.mood.arousal ?? 0.0;
+    _isPersonal = widget.entry?.isPersonal ?? false;
     _existingPhotos = List.from(widget.entry?.photos ?? []);
 
     // Store original values
@@ -77,6 +81,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     _originalTags = _tagsController.text;
     _originalValence = _valence;
     _originalArousal = _arousal;
+    _originalIsPersonal = _isPersonal;
   }
 
   @override
@@ -203,7 +208,23 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
                   hintText: 'e.g., work, family, travel',
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
+
+              // Personal toggle
+              SwitchListTile(
+                value: _isPersonal,
+                onChanged: (value) {
+                  setState(() => _isPersonal = value);
+                },
+                title: const Text('Personal'),
+                subtitle: const Text('Hide from widgets and public surfaces'),
+                secondary: Icon(
+                  _isPersonal ? Icons.lock : Icons.lock_open_outlined,
+                  color: _isPersonal ? Theme.of(context).colorScheme.primary : null,
+                ),
+                contentPadding: EdgeInsets.zero,
+              ),
+              const SizedBox(height: 16),
 
               // Photos section
               _PhotosSection(
@@ -347,6 +368,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
           mood: mood,
           tags: tags,
           photos: finalPhotos,
+          isPersonal: _isPersonal,
         );
         await repository.update(updated);
 
@@ -367,6 +389,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
           mood: mood,
           tags: tags,
           photos: finalPhotos,
+          isPersonal: _isPersonal,
         );
         await repository.create(entry);
 

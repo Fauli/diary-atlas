@@ -44,6 +44,12 @@ class Entries extends Table {
   /// Format: {"similar_entries": [...], "common_themes": [...], "reason": "..."}
   TextColumn get groupingExplanation => text().nullable()();
 
+  // Privacy
+  /// Whether this entry is personal/private.
+  /// Personal entries are hidden from widgets and other public surfaces.
+  BoolColumn get isPersonal =>
+      boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
