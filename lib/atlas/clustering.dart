@@ -25,9 +25,16 @@ class ClusteringResult {
 /// This is the baseline clustering algorithm (non-AI) that groups entries
 /// based on mood, tags, and time proximity.
 class ClusteringService {
+  /// Clustering algorithm version. Increment when weights/thresholds change.
+  static const int clusteringVersion = 2;
+
   /// Minimum similarity threshold to join an existing cluster.
   /// If similarity is below this, a new cluster is created.
-  static const double clusterThreshold = 0.35;
+  ///
+  /// With tag weight at 60% and tag overlap bonus of 1.3x,
+  /// entries sharing tags typically score 0.6-0.8, while
+  /// entries without shared tags score 0.2-0.4.
+  static const double clusterThreshold = 0.55;
 
   /// Maximum number of entries to compare against when finding best cluster.
   /// Limits computation for large datasets.
@@ -215,6 +222,14 @@ class ClusteringService {
       }
     }
 
-    return clusters;
+    // Update cluster labels based on most common tag among members
+    final updatedClusters = <Cluster>[];
+    for (final cluster in clusters) {
+      var updated = updateClusterLabel(cluster, entries);
+      updated = recalculateCentroid(updated, entries);
+      updatedClusters.add(updated);
+    }
+
+    return updatedClusters;
   }
 }

@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../ai/ai_settings.dart';
+import '../../ai/openai_service.dart';
 import '../../backup/backup_service.dart';
 import '../../backup/exporter.dart';
 import '../../backup/importer.dart';
 import '../../main.dart' show backupServiceProvider;
+import '../diary/diary_screen.dart' show placementServiceProvider;
 
 /// Settings screen with backup, AI, and appearance options.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -23,16 +25,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   DateTime? _lastBackupTime;
   bool _isExporting = false;
   bool _isRestoring = false;
+  bool _isRebuilding = false;
 
   // AI settings
   final _aiSettings = AiSettingsService();
+  final _openAi = OpenAiService();
   AiMode _aiMode = AiMode.off;
+  bool _hasApiKey = false;
 
   @override
   void initState() {
     super.initState();
     _loadBackupInfo();
     _loadAiSettings();
+    _loadApiKeyStatus();
+  }
+
+  Future<void> _loadApiKeyStatus() async {
+    final hasKey = await _openAi.hasApiKey();
+    if (mounted) {
+      setState(() => _hasApiKey = hasKey);
+    }
   }
 
   Future<void> _loadBackupInfo() async {
@@ -129,6 +142,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               trailing: const Icon(Icons.chevron_right),
               onTap: _showAiModeDialog,
             ),
+          if (_aiMode == AiMode.remote)
+            ListTile(
+              leading: const SizedBox(width: 24),
+              title: const Text('OpenAI API Key'),
+              subtitle: Text(_hasApiKey
+                  ? 'API key configured'
+                  : 'Required for remote AI'),
+              trailing: Icon(
+                _hasApiKey ? Icons.check_circle : Icons.warning_amber,
+                color: _hasApiKey ? Colors.green : Colors.orange,
+              ),
+              onTap: _showApiKeyDialog,
+            ),
+          const Divider(),
+
+          // Atlas section
+          _SectionHeader(title: 'Atlas'),
+          ListTile(
+            leading: const Icon(Icons.map_outlined),
+            title: const Text('Rebuild Atlas'),
+            subtitle: const Text('Re-cluster entries by tags and mood'),
+            trailing: _isRebuilding
+                ? const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+            onTap: _isRebuilding ? null : _rebuildAtlas,
+          ),
           const Divider(),
 
           // Appearance section
@@ -384,6 +427,270 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final success = await _aiSettings.setAiMode(selectedMode);
       if (success) {
         setState(() => _aiMode = selectedMode);
+      }
+    }
+  }
+
+  Future<void> _rebuildAtlas() async {
+    // Confirm with user
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rebuild Atlas'),
+        content: const Text(
+          'This will re-cluster all your entries based on their tags and mood. '
+          'Entries with similar tags will be grouped into islands together.\n\n'
+          'This may take a moment if you have many entries.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Rebuild'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    setState(() => _isRebuilding = true);
+
+    try {
+      final placementService = ref.read(placementServiceProvider);
+      await placementService.rebuildAll();
+
+      if (mounted) {
+        setState(() => _isRebuilding = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Atlas rebuilt successfully'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isRebuilding = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Rebuild failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showApiKeyDialog() async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => _ApiKeyDialog(openAi: _openAi),
+    );
+
+    if (result == true && mounted) {
+      await _loadApiKeyStatus();
+    }
+  }
+}
+
+/// Dialog for entering and validating OpenAI API key.
+class _ApiKeyDialog extends StatefulWidget {
+  final OpenAiService openAi;
+
+  const _ApiKeyDialog({required this.openAi});
+
+  @override
+  State<_ApiKeyDialog> createState() => _ApiKeyDialogState();
+}
+
+class _ApiKeyDialogState extends State<_ApiKeyDialog> {
+  final _controller = TextEditingController();
+  bool _isValidating = false;
+  bool _obscureText = true;
+  String? _errorMessage;
+  bool _hasExistingKey = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadExistingKey();
+  }
+
+  Future<void> _loadExistingKey() async {
+    final key = await widget.openAi.getApiKey();
+    if (key != null && key.isNotEmpty && mounted) {
+      setState(() {
+        _hasExistingKey = true;
+        // Show masked version
+        _controller.text = '${'*' * 20}${key.substring(key.length - 4)}';
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return AlertDialog(
+      title: const Text('OpenAI API Key'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Enter your OpenAI API key to enable remote AI features. '
+            'Your key is stored securely on your device.',
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _controller,
+            obscureText: _obscureText,
+            decoration: InputDecoration(
+              labelText: 'API Key',
+              hintText: 'sk-...',
+              border: const OutlineInputBorder(),
+              errorText: _errorMessage,
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: Icon(
+                      _obscureText ? Icons.visibility : Icons.visibility_off,
+                    ),
+                    onPressed: () {
+                      setState(() => _obscureText = !_obscureText);
+                    },
+                  ),
+                  if (_hasExistingKey)
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: _removeKey,
+                      tooltip: 'Remove API key',
+                    ),
+                ],
+              ),
+            ),
+            onChanged: (_) {
+              if (_errorMessage != null) {
+                setState(() => _errorMessage = null);
+              }
+            },
+          ),
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: () {
+              // Could open browser to OpenAI API keys page
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Get your API key at platform.openai.com'),
+                ),
+              );
+            },
+            child: Text(
+              'Get an API key from OpenAI',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.primary,
+                decoration: TextDecoration.underline,
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isValidating ? null : _validateAndSave,
+          child: _isValidating
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Save'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _validateAndSave() async {
+    final key = _controller.text.trim();
+
+    // If showing masked key and unchanged, just close
+    if (_hasExistingKey && key.startsWith('*')) {
+      Navigator.pop(context, false);
+      return;
+    }
+
+    if (key.isEmpty) {
+      setState(() => _errorMessage = 'Please enter an API key');
+      return;
+    }
+
+    if (!key.startsWith('sk-')) {
+      setState(() => _errorMessage = 'API key should start with "sk-"');
+      return;
+    }
+
+    setState(() {
+      _isValidating = true;
+      _errorMessage = null;
+    });
+
+    final result = await widget.openAi.validateApiKey(key);
+
+    if (!mounted) return;
+
+    if (result.isValid) {
+      await widget.openAi.setApiKey(key);
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
+    } else {
+      setState(() {
+        _isValidating = false;
+        _errorMessage = result.message;
+      });
+    }
+  }
+
+  Future<void> _removeKey() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove API Key'),
+        content: const Text(
+          'Are you sure you want to remove your API key? '
+          'Remote AI features will stop working.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await widget.openAi.clearApiKey();
+      if (mounted) {
+        Navigator.pop(context, true);
       }
     }
   }

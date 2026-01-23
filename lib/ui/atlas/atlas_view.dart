@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../atlas/atlas_state.dart';
 import '../../atlas/renderer.dart';
+import '../../atlas/spatial_index.dart' show LODLevel;
 import '../../domain/entry.dart';
 import '../diary/diary_screen.dart'
     show
@@ -22,6 +25,9 @@ class AtlasStateNotifier extends StateNotifier<AtlasState> {
   final Ref _ref;
   bool _initialized = false;
 
+  /// Threshold for auto-rebuild vs prompt.
+  static const int autoRebuildThreshold = 50;
+
   AtlasStateNotifier(this._ref)
       : super(AtlasState.initial(const Size(400, 800)));
 
@@ -31,6 +37,28 @@ class AtlasStateNotifier extends StateNotifier<AtlasState> {
 
     final entryRepo = _ref.read(entryRepositoryProvider);
     final clusterRepo = _ref.read(clusterRepositoryProvider);
+    final placementService = _ref.read(placementServiceProvider);
+
+    // Check if atlas needs rebuild due to algorithm version change
+    final needsRebuild = await placementService.needsRebuild();
+
+    if (needsRebuild) {
+      final entryCount = await placementService.getEntryCount();
+
+      if (entryCount <= autoRebuildThreshold) {
+        // Auto-rebuild for small diaries
+        await placementService.rebuildAll();
+        await placementService.markRebuilt();
+      } else {
+        // Show prompt for larger diaries
+        final entries = await entryRepo.getAll();
+        final clusters = await clusterRepo.getAll();
+        final positioned = await _ensurePositions(entries);
+        state = AtlasState.fromEntries(positioned, clusters, screenSize)
+            .copyWith(needsRebuild: true);
+        return;
+      }
+    }
 
     final entries = await entryRepo.getAll();
     final clusters = await clusterRepo.getAll();
@@ -39,6 +67,27 @@ class AtlasStateNotifier extends StateNotifier<AtlasState> {
     final positioned = await _ensurePositions(entries);
 
     state = AtlasState.fromEntries(positioned, clusters, screenSize);
+  }
+
+  /// Triggers a full atlas rebuild and reloads the state.
+  Future<void> rebuildAtlas() async {
+    final placementService = _ref.read(placementServiceProvider);
+    final entryRepo = _ref.read(entryRepositoryProvider);
+    final clusterRepo = _ref.read(clusterRepositoryProvider);
+
+    // Show loading state
+    state = state.copyWith(isLoading: true);
+
+    // Perform rebuild
+    await placementService.rebuildAll();
+    await placementService.markRebuilt();
+
+    // Reload entries and clusters
+    final entries = await entryRepo.getAll();
+    final clusters = await clusterRepo.getAll();
+
+    // Update state with new data
+    state = AtlasState.fromEntries(entries, clusters, state.viewport.screenSize);
   }
 
   Future<List<Entry>> _ensurePositions(List<Entry> entries) async {
@@ -217,20 +266,34 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
           onTapUp: _onTapUp,
           onLongPressStart: _onLongPressStart,
           child: Container(
-            // Subtle gradient background for depth
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  const Color(0xFFF8F6F1), // Warm paper light
-                  const Color(0xFFF2EFE8), // Slightly darker at bottom
-                ],
+            decoration: const BoxDecoration(
+              image: DecorationImage(
+                image: AssetImage('assets/dreamy-water-background.png'),
+                fit: BoxFit.cover,
               ),
             ),
-            child: CustomPaint(
-              painter: AtlasPainter(state),
-              size: Size(constraints.maxWidth, constraints.maxHeight),
+            child: Stack(
+              children: [
+                // Base canvas with grid, regions, and emoji nodes
+                CustomPaint(
+                  painter: AtlasPainter(state),
+                  size: Size(constraints.maxWidth, constraints.maxHeight),
+                ),
+                // Overlay photo thumbnails for nodes with photos
+                ..._buildPhotoOverlays(state),
+                // Rebuild prompt banner
+                if (state.needsRebuild)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: _RebuildBanner(
+                      onRebuild: () {
+                        ref.read(atlasStateProvider.notifier).rebuildAtlas();
+                      },
+                    ),
+                  ),
+              ],
             ),
           ),
         );
@@ -301,6 +364,41 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
       // Show quick preview tooltip
       _showPreviewTooltip(context, details.globalPosition, node);
     }
+  }
+
+  /// Builds positioned photo thumbnail widgets for nodes with photos.
+  List<Widget> _buildPhotoOverlays(AtlasState state) {
+    final viewport = state.viewport;
+    final lod = state.lodLevel;
+
+    // Only show photos at full or simplified LOD
+    if (lod != LODLevel.full && lod != LODLevel.simplified) {
+      return [];
+    }
+
+    // Only show photos when zoomed in enough
+    if (viewport.zoom < 0.4) {
+      return [];
+    }
+
+    final photoNodes = state.visibleNodes
+        .where((n) => n.hasPhotos && n.thumbPath != null)
+        .toList();
+
+    return photoNodes.map((node) {
+      final screenPos = viewport.worldToScreen(node.position);
+      final radius = AtlasNode.radius * viewport.zoom;
+
+      return Positioned(
+        left: screenPos.dx - radius,
+        top: screenPos.dy - radius,
+        child: _PhotoNodeOverlay(
+          node: node,
+          size: radius * 2,
+          isSelected: state.selectedNodeId == node.entryId,
+        ),
+      );
+    }).toList();
   }
 
   void _showEntryDrawer(BuildContext context, String entryId) {
@@ -469,6 +567,137 @@ class _AnimatedTooltipState extends State<_AnimatedTooltip>
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Photo thumbnail overlay for atlas nodes.
+class _PhotoNodeOverlay extends StatelessWidget {
+  final AtlasNode node;
+  final double size;
+  final bool isSelected;
+
+  const _PhotoNodeOverlay({
+    required this.node,
+    required this.size,
+    required this.isSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final moodColor = _moodToColor(node.mood);
+
+    return IgnorePointer(
+      // Let taps pass through to the GestureDetector below
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: isSelected ? Colors.white : moodColor,
+            width: isSelected ? 3.0 : 2.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.15),
+              blurRadius: 6,
+              offset: const Offset(2, 2),
+            ),
+            if (isSelected)
+              BoxShadow(
+                color: moodColor.withValues(alpha: 0.4),
+                blurRadius: 12,
+                spreadRadius: 2,
+              ),
+          ],
+        ),
+        child: ClipOval(
+          child: Image.file(
+            File(node.thumbPath!),
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stack) {
+              // Fall back to mood emoji on error
+              return Container(
+                color: moodColor.withValues(alpha: 0.2),
+                child: Center(
+                  child: Text(
+                    _moodToEmoji(node.mood),
+                    style: TextStyle(fontSize: size * 0.5),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Color _moodToColor(Mood mood) {
+    // Map valence to hue (red = negative, green = positive)
+    final hue = (mood.valence + 1) * 60;
+    final saturation = 0.5 + (mood.arousal + 1) * 0.25;
+    return HSLColor.fromAHSL(1, hue, saturation, 0.5).toColor();
+  }
+
+  String _moodToEmoji(Mood mood) {
+    if (mood.valence >= 0 && mood.arousal >= 0) return '😊';
+    if (mood.valence >= 0 && mood.arousal < 0) return '😌';
+    if (mood.valence < 0 && mood.arousal >= 0) return '😤';
+    return '😔';
+  }
+}
+
+/// Banner prompting user to rebuild the atlas after algorithm update.
+class _RebuildBanner extends StatelessWidget {
+  final VoidCallback onRebuild;
+
+  const _RebuildBanner({required this.onRebuild});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Material(
+      elevation: 2,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.primaryContainer,
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: Row(
+            children: [
+              Icon(
+                Icons.auto_awesome,
+                color: theme.colorScheme.onPrimaryContainer,
+                size: 20,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Your atlas needs updating',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: onRebuild,
+                child: Text(
+                  'Rebuild',
+                  style: TextStyle(
+                    color: theme.colorScheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

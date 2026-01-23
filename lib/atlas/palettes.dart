@@ -95,15 +95,15 @@ class MoodColors {
   }
 
   /// Gets the region fill color for a cluster's average mood.
-  /// Uses soft, warm tones that blend well together.
+  /// Uses warm, parchment-like tones that feel like map islands.
   static Color regionFillForMood(double valence, double arousal) {
     final hsl = AtlasPalette._moodToHSL(valence, arousal);
-    // Slightly warmer, more visible but still subtle
+    // Warmer, more saturated for visible islands
     return HSLColor.fromAHSL(
-      0.14,
-      hsl.hue,
-      (hsl.saturation * 0.45).clamp(0.2, 0.5),
-      0.88,
+      1.0,
+      (hsl.hue + 15).clamp(30, 60), // Shift toward warm yellows/oranges
+      (hsl.saturation * 0.35).clamp(0.15, 0.35),
+      0.92,
     ).toColor();
   }
 
@@ -111,10 +111,10 @@ class MoodColors {
   static Color regionBorderForMood(double valence, double arousal) {
     final hsl = AtlasPalette._moodToHSL(valence, arousal);
     return HSLColor.fromAHSL(
-      0.3,
-      hsl.hue,
-      (hsl.saturation * 0.5).clamp(0.2, 0.6),
-      (hsl.lightness + 0.05).clamp(0.3, 0.6),
+      0.5,
+      (hsl.hue + 10).clamp(25, 55), // Warm border
+      (hsl.saturation * 0.55).clamp(0.25, 0.55),
+      (hsl.lightness * 0.7).clamp(0.4, 0.55),
     ).toColor();
   }
 

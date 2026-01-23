@@ -1,3 +1,5 @@
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../data/repositories/cluster_repository.dart';
 import '../data/repositories/entry_repository.dart';
 import '../domain/cluster.dart';
@@ -113,9 +115,27 @@ class PlacementService {
     // Clear existing clusters
     await _clusterRepository.deleteAll();
 
-    // Place each entry
+    // Clear atlas positions from all entries
     for (final entry in entries) {
+      if (entry.atlasPosition != null) {
+        await _entryRepository.updateAtlasPosition(entry.id, x: null, y: null, clusterId: null);
+      }
+    }
+
+    // Re-fetch entries without positions
+    final cleanEntries = await _entryRepository.getAll();
+
+    // Place each entry
+    for (final entry in cleanEntries) {
       await placeEntry(entry);
+    }
+
+    // Update cluster labels based on member tags
+    final clusters = await _clusterRepository.getAll();
+    final allEntries = await _entryRepository.getAll();
+    for (final cluster in clusters) {
+      final updated = ClusteringService.updateClusterLabel(cluster, allEntries);
+      await _clusterRepository.upsert(updated);
     }
   }
 
@@ -132,5 +152,24 @@ class PlacementService {
     }
 
     return placed;
+  }
+
+  /// Checks if atlas needs rebuild due to algorithm version change.
+  Future<bool> needsRebuild() async {
+    final prefs = await SharedPreferences.getInstance();
+    final lastVersion = prefs.getInt('clustering_version') ?? 0;
+    return lastVersion < ClusteringService.clusteringVersion;
+  }
+
+  /// Marks the atlas as rebuilt with current algorithm version.
+  Future<void> markRebuilt() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('clustering_version', ClusteringService.clusteringVersion);
+  }
+
+  /// Gets the count of entries for rebuild decision.
+  Future<int> getEntryCount() async {
+    final entries = await _entryRepository.getAll();
+    return entries.length;
   }
 }

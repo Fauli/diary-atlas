@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../atlas/placement_service.dart';
 import '../../data/repositories/cluster_repository.dart';
 import '../../data/repositories/entry_repository.dart';
+import '../../data/services/photo_service.dart';
 import '../../domain/entry.dart';
 import '../../main.dart';
 import '../atlas/atlas_screen.dart';
@@ -30,6 +33,11 @@ final placementServiceProvider = Provider<PlacementService>((ref) {
     entryRepository: entryRepo,
     clusterRepository: clusterRepo,
   );
+});
+
+/// Provider for the photo service.
+final photoServiceProvider = Provider<PhotoService>((ref) {
+  return PhotoService();
 });
 
 /// Provider for the list of entries.
@@ -165,25 +173,8 @@ class _EntryCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Mood indicator
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _moodColor(entry.mood).withValues(alpha: 0.2),
-                  border: Border.all(
-                    color: _moodColor(entry.mood),
-                    width: 2,
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    _moodEmoji(entry.mood),
-                    style: const TextStyle(fontSize: 18),
-                  ),
-                ),
-              ),
+              // Photo thumbnail or mood indicator
+              _buildLeadingIndicator(),
               const SizedBox(width: 12),
               // Content
               Expanded(
@@ -255,6 +246,59 @@ class _EntryCard extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLeadingIndicator() {
+    // Show photo thumbnail if entry has photos
+    if (entry.hasPhotos && entry.photos.isNotEmpty) {
+      final photo = entry.photos.first;
+      final thumbPath = photo.thumbPath;
+
+      return Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: _moodColor(entry.mood),
+            width: 2,
+          ),
+        ),
+        child: ClipOval(
+          child: Image.file(
+            File(thumbPath),
+            width: 36,
+            height: 36,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stack) => _buildMoodIndicator(),
+          ),
+        ),
+      );
+    }
+
+    // Fall back to mood indicator
+    return _buildMoodIndicator();
+  }
+
+  Widget _buildMoodIndicator() {
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: _moodColor(entry.mood).withValues(alpha: 0.2),
+        border: Border.all(
+          color: _moodColor(entry.mood),
+          width: 2,
+        ),
+      ),
+      child: Center(
+        child: Text(
+          _moodEmoji(entry.mood),
+          style: const TextStyle(fontSize: 18),
         ),
       ),
     );

@@ -5,25 +5,46 @@ import '../domain/entry.dart';
 /// Computes similarity between diary entries for clustering.
 ///
 /// Uses mood, tags, and time proximity to determine how similar entries are.
+/// Tags are weighted heavily to create meaningful theme-based islands.
 class SimilarityCalculator {
   /// Weights for different similarity components.
-  /// From PLAN.md: wMood = 0.40, wTags = 0.40, wTime = 0.20
-  static const double moodWeight = 0.40;
-  static const double tagWeight = 0.40;
-  static const double timeWeight = 0.20;
+  /// Tags are prioritized to create theme-based clusters.
+  static const double moodWeight = 0.25;
+  static const double tagWeight = 0.60;
+  static const double timeWeight = 0.15;
+
+  /// Bonus multiplier when entries share at least one tag.
+  /// This helps entries with common tags cluster together more strongly.
+  static const double tagOverlapBonus = 1.3;
 
   /// Time decay half-life in days.
   /// Entries more than this many days apart have half the time similarity.
-  static const double timeHalfLifeDays = 7.0;
+  static const double timeHalfLifeDays = 14.0;
 
   /// Computes the combined similarity between two entries.
   /// Returns a value between 0 (completely different) and 1 (identical).
   static double combinedSimilarity(Entry e1, Entry e2) {
     final moodSim = 1.0 - moodDistance(e1.mood, e2.mood);
-    final tagSim = tagSimilarity(e1.tags, e1.objects, e2.tags, e2.objects);
+    final tagResult = tagSimilarityWithOverlap(e1.tags, e1.objects, e2.tags, e2.objects);
     final timeSim = timeProximity(e1.occurredAt, e2.occurredAt);
 
-    return moodWeight * moodSim + tagWeight * tagSim + timeWeight * timeSim;
+    double baseSimilarity = moodWeight * moodSim +
+                           tagWeight * tagResult.similarity +
+                           timeWeight * timeSim;
+
+    // Apply tag overlap bonus if entries share tags
+    if (tagResult.hasOverlap) {
+      baseSimilarity = (baseSimilarity * tagOverlapBonus).clamp(0.0, 1.0);
+    }
+
+    return baseSimilarity;
+  }
+
+  /// Checks if two entries share any tags (for clustering decisions).
+  static bool hasTagOverlap(Entry e1, Entry e2) {
+    final set1 = {...e1.tags.map((t) => t.toLowerCase()), ...e1.objects.map((o) => o.toLowerCase())};
+    final set2 = {...e2.tags.map((t) => t.toLowerCase()), ...e2.objects.map((o) => o.toLowerCase())};
+    return set1.intersection(set2).isNotEmpty;
   }
 
   /// Computes the distance between two moods in the valence-arousal space.
@@ -41,9 +62,8 @@ class SimilarityCalculator {
     return (euclidean / maxDistance).clamp(0.0, 1.0);
   }
 
-  /// Computes the Jaccard similarity between tag/object sets.
-  /// Returns a value between 0 (no overlap) and 1 (identical sets).
-  static double tagSimilarity(
+  /// Result of tag similarity calculation with overlap info.
+  static ({double similarity, bool hasOverlap}) tagSimilarityWithOverlap(
     List<String> tags1,
     List<String> objects1,
     List<String> tags2,
@@ -54,20 +74,34 @@ class SimilarityCalculator {
     final set2 = {...tags2.map((t) => t.toLowerCase()), ...objects2.map((o) => o.toLowerCase())};
 
     if (set1.isEmpty && set2.isEmpty) {
-      // Both empty - consider them similar (neutral)
-      return 0.5;
+      // Both empty - low similarity, entries should cluster by mood instead
+      return (similarity: 0.2, hasOverlap: false);
     }
 
     if (set1.isEmpty || set2.isEmpty) {
-      // One empty, one not - no similarity
-      return 0.0;
+      // One empty, one not - no tag similarity
+      return (similarity: 0.0, hasOverlap: false);
     }
 
     // Jaccard coefficient: |intersection| / |union|
-    final intersection = set1.intersection(set2).length;
+    final intersection = set1.intersection(set2);
     final union = set1.union(set2).length;
 
-    return intersection / union;
+    return (
+      similarity: intersection.length / union,
+      hasOverlap: intersection.isNotEmpty,
+    );
+  }
+
+  /// Computes the Jaccard similarity between tag/object sets.
+  /// Returns a value between 0 (no overlap) and 1 (identical sets).
+  static double tagSimilarity(
+    List<String> tags1,
+    List<String> objects1,
+    List<String> tags2,
+    List<String> objects2,
+  ) {
+    return tagSimilarityWithOverlap(tags1, objects1, tags2, objects2).similarity;
   }
 
   /// Computes time proximity using exponential decay.

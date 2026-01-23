@@ -198,10 +198,11 @@ class EntryRepository {
   }
 
   /// Updates the atlas position for an entry.
+  /// Pass null for x and y to clear the position.
   Future<void> updateAtlasPosition(
     String id, {
-    required double x,
-    required double y,
+    required double? x,
+    required double? y,
     String? clusterId,
   }) async {
     await (_db.update(_db.entries)..where((e) => e.id.equals(id))).write(

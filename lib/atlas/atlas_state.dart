@@ -130,6 +130,7 @@ class AtlasNode {
   final Mood mood;
   final String? title;
   final bool hasPhotos;
+  final String? thumbPath;
   final String? clusterId;
   final SymbolType symbolType;
   final String? glyphId;
@@ -140,6 +141,7 @@ class AtlasNode {
     required this.mood,
     this.title,
     required this.hasPhotos,
+    this.thumbPath,
     this.clusterId,
     required this.symbolType,
     this.glyphId,
@@ -148,12 +150,18 @@ class AtlasNode {
   /// Creates an AtlasNode from an Entry.
   factory AtlasNode.fromEntry(Entry entry) {
     final pos = entry.atlasPosition;
+    // Get first photo's thumbnail path if available
+    String? thumbPath;
+    if (entry.photos.isNotEmpty) {
+      thumbPath = entry.photos.first.thumbPath;
+    }
     return AtlasNode(
       entryId: entry.id,
       position: pos != null ? Offset(pos.x, pos.y) : Offset.zero,
       mood: entry.mood,
       title: entry.title,
       hasPhotos: entry.hasPhotos,
+      thumbPath: thumbPath,
       clusterId: pos?.clusterId,
       symbolType: entry.symbol.type,
       glyphId: entry.symbol.glyphId,
@@ -182,6 +190,9 @@ class AtlasState {
   /// Whether the atlas is still loading data.
   final bool isLoading;
 
+  /// Whether the atlas needs rebuild due to algorithm version change.
+  final bool needsRebuild;
+
   AtlasState({
     required this.nodes,
     required this.clusters,
@@ -190,6 +201,7 @@ class AtlasState {
     this.hoveredNodeId,
     SpatialIndex? spatialIndex,
     this.isLoading = false,
+    this.needsRebuild = false,
   }) : _spatialIndex = spatialIndex;
 
   /// Creates an initial loading state.
@@ -285,6 +297,7 @@ class AtlasState {
     String? hoveredNodeId,
     SpatialIndex? spatialIndex,
     bool? isLoading,
+    bool? needsRebuild,
   }) {
     // Rebuild spatial index if nodes changed
     var newIndex = spatialIndex ?? _spatialIndex;
@@ -300,6 +313,7 @@ class AtlasState {
       hoveredNodeId: hoveredNodeId ?? this.hoveredNodeId,
       spatialIndex: newIndex,
       isLoading: isLoading ?? this.isLoading,
+      needsRebuild: needsRebuild ?? this.needsRebuild,
     );
   }
 

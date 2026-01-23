@@ -1,14 +1,16 @@
 import 'dart:math';
 
 import 'ai_settings.dart';
+import 'openai_service.dart';
 
 /// Service for computing text embeddings.
 ///
 /// Supports multiple modes:
 /// - On-device: Uses TF-IDF based embeddings (privacy-first)
-/// - Remote: Placeholder for API-based embeddings (not yet implemented)
+/// - Remote: Uses OpenAI's text-embedding-3-small model
 class EmbeddingService {
   final AiSettingsService _settings;
+  final OpenAiService _openAi;
 
   /// Vocabulary built from all entries (term -> index).
   final Map<String, int> _vocabulary = {};
@@ -19,10 +21,13 @@ class EmbeddingService {
   /// Total number of documents in the corpus.
   int _totalDocuments = 0;
 
-  /// Embedding dimension for on-device mode.
-  static const int embeddingDimension = 128;
+  /// Embedding dimension for on-device mode (TF-IDF).
+  static const int onDeviceEmbeddingDimension = 128;
 
-  EmbeddingService(this._settings);
+  /// Embedding dimension for remote mode (OpenAI).
+  static int get remoteEmbeddingDimension => OpenAiService.embeddingDimension;
+
+  EmbeddingService(this._settings, this._openAi);
 
   /// Computes an embedding for the given text.
   ///
@@ -72,7 +77,7 @@ class EmbeddingService {
       }
     }
 
-    // Build vocabulary from most frequent terms (up to embeddingDimension)
+    // Build vocabulary from most frequent terms (up to onDeviceEmbeddingDimension)
     final sortedTerms = _documentFrequency.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
@@ -82,7 +87,7 @@ class EmbeddingService {
 
     int index = 0;
     for (final entry in sortedTerms) {
-      if (index >= embeddingDimension) break;
+      if (index >= onDeviceEmbeddingDimension) break;
       if (entry.value >= minDf && entry.value <= maxDf) {
         _vocabulary[entry.key] = index++;
       }
@@ -90,7 +95,7 @@ class EmbeddingService {
 
     // Fill remaining slots if needed
     for (final entry in sortedTerms) {
-      if (index >= embeddingDimension) break;
+      if (index >= onDeviceEmbeddingDimension) break;
       if (!_vocabulary.containsKey(entry.key)) {
         _vocabulary[entry.key] = index++;
       }
@@ -108,7 +113,7 @@ class EmbeddingService {
 
         // Add new terms if vocabulary has space
         if (!_vocabulary.containsKey(term) &&
-            _vocabulary.length < embeddingDimension) {
+            _vocabulary.length < onDeviceEmbeddingDimension) {
           _vocabulary[term] = _vocabulary.length;
         }
       }
@@ -117,7 +122,7 @@ class EmbeddingService {
 
   /// Computes TF-IDF based embedding on-device.
   List<double> _computeOnDeviceEmbedding(String text) {
-    final embedding = List<double>.filled(embeddingDimension, 0.0);
+    final embedding = List<double>.filled(onDeviceEmbeddingDimension, 0.0);
 
     if (_vocabulary.isEmpty || _totalDocuments == 0) {
       // Return zero vector if vocabulary not built
@@ -163,11 +168,40 @@ class EmbeddingService {
     return embedding;
   }
 
-  /// Placeholder for remote embedding computation.
+  /// Computes embedding using OpenAI's API.
   Future<List<double>> _computeRemoteEmbedding(String text) async {
-    // TODO: Implement remote API call when backend is available
-    // For now, fall back to on-device
-    return _computeOnDeviceEmbedding(text);
+    // Check if API key is configured
+    final hasKey = await _openAi.hasApiKey();
+    if (!hasKey) {
+      // Fall back to on-device if no API key
+      return _computeOnDeviceEmbedding(text);
+    }
+
+    // Call OpenAI API
+    final embedding = await _openAi.computeEmbedding(text);
+    if (embedding == null || embedding.isEmpty) {
+      // Fall back to on-device on API failure
+      return _computeOnDeviceEmbedding(text);
+    }
+
+    return embedding;
+  }
+
+  /// Computes embeddings for multiple texts using OpenAI (batch API call).
+  Future<List<List<double>>> computeRemoteEmbeddings(List<String> texts) async {
+    final hasKey = await _openAi.hasApiKey();
+    if (!hasKey) {
+      // Fall back to on-device
+      return texts.map(_computeOnDeviceEmbedding).toList();
+    }
+
+    final embeddings = await _openAi.computeEmbeddings(texts);
+    if (embeddings.isEmpty) {
+      // Fall back to on-device on API failure
+      return texts.map(_computeOnDeviceEmbedding).toList();
+    }
+
+    return embeddings;
   }
 
   /// Tokenizes text into lowercase words.

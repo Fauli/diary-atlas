@@ -241,6 +241,7 @@ class RegionComputer {
 /// Represents a rendered region with its path and color data.
 class AtlasRegion {
   final String clusterId;
+  final String? label;
   final Path path;
   final double averageValence;
   final double averageArousal;
@@ -248,6 +249,7 @@ class AtlasRegion {
 
   const AtlasRegion({
     required this.clusterId,
+    this.label,
     required this.path,
     required this.averageValence,
     required this.averageArousal,
@@ -255,7 +257,11 @@ class AtlasRegion {
   });
 
   /// Creates a region from a cluster's nodes.
-  static AtlasRegion? fromNodes(String clusterId, List<AtlasNode> nodes) {
+  static AtlasRegion? fromNodes(
+    String clusterId,
+    List<AtlasNode> nodes, {
+    String? label,
+  }) {
     final path = RegionComputer.computeRegionPath(nodes);
     if (path == null) return null;
 
@@ -269,6 +275,7 @@ class AtlasRegion {
 
     return AtlasRegion(
       clusterId: clusterId,
+      label: label,
       path: path,
       averageValence: nodes.isEmpty ? 0 : sumValence / nodes.length,
       averageArousal: nodes.isEmpty ? 0 : sumArousal / nodes.length,

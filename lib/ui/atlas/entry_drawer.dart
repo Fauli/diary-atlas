@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -347,21 +349,187 @@ class _PhotoCarousel extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         itemCount: photos.length,
         itemBuilder: (context, index) {
-          // Photo loading will be implemented with actual image files
-          // final photo = photos[index];
+          final photo = photos[index];
           return Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+            child: GestureDetector(
+              onTap: () => _viewPhoto(context, photo, index),
               child: Container(
                 width: 120,
                 height: 120,
-                color: Colors.grey[300],
-                child: const Center(
-                  child: Icon(Icons.photo, size: 40, color: Colors.grey),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.1),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
                 ),
-                // In production, load actual image:
-                // Image.file(File(photo.thumbPath), fit: BoxFit.cover)
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: _PhotoImage(photo: photo),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _viewPhoto(BuildContext context, Photo photo, int index) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => _PhotoGalleryScreen(
+          photos: photos,
+          initialIndex: index,
+        ),
+      ),
+    );
+  }
+}
+
+/// Displays a photo thumbnail with loading and error states.
+class _PhotoImage extends StatelessWidget {
+  final Photo photo;
+
+  const _PhotoImage({required this.photo});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final file = File(photo.thumbPath);
+
+    return FutureBuilder<bool>(
+      future: file.exists(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Container(
+            color: theme.colorScheme.surfaceContainerHighest,
+            child: const Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
+        }
+
+        if (snapshot.data != true) {
+          return Container(
+            color: theme.colorScheme.surfaceContainerHighest,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.broken_image_outlined,
+                  color: theme.colorScheme.outline,
+                  size: 32,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Missing',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Image.file(
+          file,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stack) => Container(
+            color: theme.colorScheme.surfaceContainerHighest,
+            child: Icon(
+              Icons.broken_image_outlined,
+              color: theme.colorScheme.outline,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Full-screen photo gallery with swipe navigation.
+class _PhotoGalleryScreen extends StatefulWidget {
+  final List<Photo> photos;
+  final int initialIndex;
+
+  const _PhotoGalleryScreen({
+    required this.photos,
+    required this.initialIndex,
+  });
+
+  @override
+  State<_PhotoGalleryScreen> createState() => _PhotoGalleryScreenState();
+}
+
+class _PhotoGalleryScreenState extends State<_PhotoGalleryScreen> {
+  late PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex;
+    _pageController = PageController(initialPage: widget.initialIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(
+          '${_currentIndex + 1} of ${widget.photos.length}',
+          style: const TextStyle(color: Colors.white),
+        ),
+      ),
+      body: PageView.builder(
+        controller: _pageController,
+        itemCount: widget.photos.length,
+        onPageChanged: (index) {
+          setState(() => _currentIndex = index);
+        },
+        itemBuilder: (context, index) {
+          final photo = widget.photos[index];
+          return Center(
+            child: InteractiveViewer(
+              minScale: 0.5,
+              maxScale: 4.0,
+              child: Image.file(
+                File(photo.path),
+                fit: BoxFit.contain,
+                errorBuilder: (context, error, stack) => Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.broken_image_outlined,
+                      size: 64,
+                      color: Colors.grey[600],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Failed to load image',
+                      style: TextStyle(color: Colors.grey[600]),
+                    ),
+                  ],
+                ),
               ),
             ),
           );

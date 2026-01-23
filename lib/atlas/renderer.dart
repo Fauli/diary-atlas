@@ -27,24 +27,10 @@ class AtlasPainter extends CustomPainter {
   static final _shadowPaint = Paint()
     ..color = Colors.black.withValues(alpha: 0.12)
     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-  static final _haloPaint = Paint()
-    ..style = PaintingStyle.fill
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
-  static final _photoIndicatorPaint = Paint()..style = PaintingStyle.fill;
-  static final _gridPaint = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 0.5;
   static final _regionFillPaint = Paint()..style = PaintingStyle.fill;
   static final _regionBorderPaint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.5;
-  static final _labelBackgroundPaint = Paint()
-    ..style = PaintingStyle.fill
-    ..color = Colors.white.withValues(alpha: 0.85);
-  static final _labelShadowPaint = Paint()
-    ..style = PaintingStyle.fill
-    ..color = Colors.black.withValues(alpha: 0.08)
-    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
 
   AtlasPainter(this.state);
 
@@ -90,12 +76,22 @@ class AtlasPainter extends CustomPainter {
       }
     }
 
-    // Draw each cluster region
+    // Build a map of cluster labels from state
+    final clusterLabels = <String, String?>{};
+    for (final cluster in state.clusters) {
+      clusterLabels[cluster.id] = cluster.label;
+    }
+
+    // Draw each cluster region (including single nodes as soft islands)
     for (final entry in clusterNodes.entries) {
       final nodes = entry.value;
-      if (nodes.length < 2) continue; // Need at least 2 nodes for a region
+      if (nodes.isEmpty) continue;
 
-      final region = AtlasRegion.fromNodes(entry.key, nodes);
+      final region = AtlasRegion.fromNodes(
+        entry.key,
+        nodes,
+        label: clusterLabels[entry.key],
+      );
       if (region == null) continue;
 
       _drawRegion(canvas, region, viewport);
@@ -103,103 +99,55 @@ class AtlasPainter extends CustomPainter {
   }
 
   void _drawRegion(Canvas canvas, AtlasRegion region, AtlasViewport viewport) {
-    // Transform the path to screen coordinates using canvas transform
+    // Transform the path to screen coordinates
     canvas.save();
     canvas.translate(viewport.screenSize.width / 2, viewport.screenSize.height / 2);
     canvas.scale(viewport.zoom, viewport.zoom);
     canvas.translate(-viewport.center.dx, -viewport.center.dy);
 
-    // Get colors based on average mood with enhanced saturation
-    final fillColor = MoodColors.regionFillForMood(
-      region.averageValence,
-      region.averageArousal,
-    );
-    final borderColor = MoodColors.regionBorderForMood(
-      region.averageValence,
-      region.averageArousal,
-    );
-
-    // Draw soft shadow for depth
-    canvas.save();
-    canvas.translate(4 / viewport.zoom, 4 / viewport.zoom);
-    _regionFillPaint.color = Colors.black.withValues(alpha: 0.04);
-    _regionFillPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
-    canvas.drawPath(region.path, _regionFillPaint);
-    canvas.restore();
-
-    // Draw fill with subtle gradient effect
-    _regionFillPaint.color = fillColor;
+    // Very subtle, elegant region fill - barely there
+    _regionFillPaint.color = const Color(0xFFF5EDE0).withValues(alpha: 0.5);
     _regionFillPaint.maskFilter = null;
     canvas.drawPath(region.path, _regionFillPaint);
 
-    // Draw inner glow for softer edges
-    _regionFillPaint.color = fillColor.withValues(alpha: 0.3);
-    _regionFillPaint.maskFilter = const MaskFilter.blur(BlurStyle.inner, 6);
-    canvas.drawPath(region.path, _regionFillPaint);
-    _regionFillPaint.maskFilter = null;
-
-    // Draw subtle dashed border
-    _regionBorderPaint.color = borderColor.withValues(alpha: 0.35);
-    _regionBorderPaint.strokeWidth = 1.2 / viewport.zoom.clamp(0.6, 1.4);
+    // Delicate dashed border in sepia tone
+    _regionBorderPaint.color = const Color(0xFFCBBDA8).withValues(alpha: 0.4);
+    _regionBorderPaint.strokeWidth = 1.0 / viewport.zoom.clamp(0.7, 1.3);
     canvas.drawPath(region.path, _regionBorderPaint);
 
-    // Restore canvas transform
     canvas.restore();
 
-    // Draw cluster label if zoomed in enough
-    if (viewport.zoom >= 0.6 && region.nodeCount >= 3) {
+    // Draw cluster label if zoomed in enough (show for 2+ nodes)
+    if (viewport.zoom >= 0.6 && region.nodeCount >= 2) {
       _drawClusterLabel(canvas, region, viewport);
     }
   }
 
   void _drawClusterLabel(Canvas canvas, AtlasRegion region, AtlasViewport viewport) {
-    // Calculate region center from path bounds
     final bounds = region.path.getBounds();
-    final worldCenter = Offset(
-      bounds.center.dx,
-      bounds.top - 15, // Position above the region
-    );
+    final worldCenter = Offset(bounds.center.dx, bounds.top - 8);
     final screenPos = viewport.worldToScreen(worldCenter);
 
-    // Generate a label based on node count and mood
     final label = _getClusterLabel(region);
     if (label.isEmpty) return;
 
+    // Elegant, small italic label - like handwritten map annotations
     final textPainter = TextPainter(
       text: TextSpan(
         text: label,
         style: TextStyle(
-          color: Colors.grey[700],
-          fontSize: 11 * viewport.zoom.clamp(0.8, 1.2),
-          fontWeight: FontWeight.w500,
+          color: const Color(0xFF8B7B6B),
+          fontSize: 10 * viewport.zoom.clamp(0.9, 1.1),
+          fontWeight: FontWeight.w400,
           letterSpacing: 0.3,
+          fontStyle: FontStyle.italic,
         ),
       ),
       textDirection: TextDirection.ltr,
     );
     textPainter.layout();
 
-    // Draw background pill
-    final padding = EdgeInsets.symmetric(horizontal: 8, vertical: 4);
-    final bgRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: screenPos,
-        width: textPainter.width + padding.horizontal,
-        height: textPainter.height + padding.vertical,
-      ),
-      const Radius.circular(10),
-    );
-
-    // Shadow
-    canvas.drawRRect(
-      bgRect.shift(const Offset(1, 2)),
-      _labelShadowPaint,
-    );
-
-    // Background
-    canvas.drawRRect(bgRect, _labelBackgroundPaint);
-
-    // Text
+    // No background - just subtle text floating above region
     textPainter.paint(
       canvas,
       screenPos - Offset(textPainter.width / 2, textPainter.height / 2),
@@ -207,7 +155,12 @@ class AtlasPainter extends CustomPainter {
   }
 
   String _getClusterLabel(AtlasRegion region) {
-    // Generate descriptive label based on mood quadrant
+    // Use the actual cluster label if available
+    if (region.label != null && region.label!.isNotEmpty) {
+      return region.label!;
+    }
+
+    // Fallback: generate descriptive label based on mood quadrant
     if (region.averageValence >= 0.2 && region.averageArousal >= 0.2) {
       return 'joyful moments';
     } else if (region.averageValence >= 0.2 && region.averageArousal < -0.2) {
@@ -286,23 +239,22 @@ class AtlasPainter extends CustomPainter {
   ) {
     final screenPos = viewport.worldToScreen(node.position);
     final radius = AtlasNode.radius * viewport.zoom;
-    final moodColor = _moodToColor(node.mood);
 
-    // Draw subtle shadow
-    _shadowPaint.color = Colors.black.withValues(alpha: 0.08);
+    // Subtle shadow
+    _shadowPaint.color = const Color(0xFF000000).withValues(alpha: 0.06);
     canvas.drawCircle(
-      screenPos + Offset(2 * viewport.zoom, 2 * viewport.zoom),
+      screenPos + Offset(1 * viewport.zoom, 1.5 * viewport.zoom),
       radius,
       _shadowPaint,
     );
 
-    // Draw filled circle with lighter fill
-    _nodeFillPaint.color = _getNodeFillColor(node);
+    // Clean fill
+    _nodeFillPaint.color = const Color(0xFFFFFEFC);
     canvas.drawCircle(screenPos, radius, _nodeFillPaint);
 
-    // Draw border
-    _nodeStrokePaint.color = moodColor;
-    _nodeStrokePaint.strokeWidth = 2.0 * viewport.zoom.clamp(0.4, 1.0);
+    // Delicate unified border
+    _nodeStrokePaint.color = const Color(0xFFBBA88F);
+    _nodeStrokePaint.strokeWidth = 1.2 * viewport.zoom.clamp(0.6, 1.0);
     canvas.drawCircle(screenPos, radius, _nodeStrokePaint);
   }
 
@@ -325,30 +277,8 @@ class AtlasPainter extends CustomPainter {
   }
 
   void _drawGrid(Canvas canvas, Size size, AtlasViewport viewport) {
-    final gridSpacing = 100.0 * viewport.zoom;
-    if (gridSpacing < 20) return; // Don't draw grid when zoomed out too far
-
-    final bounds = viewport.visibleBounds;
-    final startX = (bounds.left / 100).floor() * 100.0;
-    final startY = (bounds.top / 100).floor() * 100.0;
-
-    // Fade grid based on zoom level for softer appearance
-    final gridOpacity = (viewport.zoom * 0.08).clamp(0.02, 0.06);
-    _gridPaint.color = Colors.blueGrey.withValues(alpha: gridOpacity);
-
-    // Vertical lines
-    for (double x = startX; x <= bounds.right; x += 100) {
-      final screenStart = viewport.worldToScreen(Offset(x, bounds.top));
-      final screenEnd = viewport.worldToScreen(Offset(x, bounds.bottom));
-      canvas.drawLine(screenStart, screenEnd, _gridPaint);
-    }
-
-    // Horizontal lines
-    for (double y = startY; y <= bounds.bottom; y += 100) {
-      final screenStart = viewport.worldToScreen(Offset(bounds.left, y));
-      final screenEnd = viewport.worldToScreen(Offset(bounds.right, y));
-      canvas.drawLine(screenStart, screenEnd, _gridPaint);
-    }
+    // No grid at all - clean, minimal background
+    // The warm parchment gradient provides enough visual texture
   }
 
   void _drawNode(Canvas canvas, AtlasNode node, AtlasViewport viewport) {
@@ -358,57 +288,51 @@ class AtlasPainter extends CustomPainter {
     // Skip if too small to see
     if (radius < 2) return;
 
-    // Get mood color from palette
-    final moodColor = _moodToColor(node.mood);
-    final haloColor = MoodColors.haloForMood(node.mood.valence, node.mood.arousal);
+    // Elegant, minimal design - no glowing blobs
 
-    // Draw soft shadow
+    // Subtle drop shadow only
+    _shadowPaint.color = const Color(0xFF000000).withValues(alpha: 0.08);
+    _shadowPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
     canvas.drawCircle(
-      screenPos + Offset(3 * viewport.zoom, 3 * viewport.zoom),
-      radius * 1.1,
+      screenPos + Offset(1.5 * viewport.zoom, 2 * viewport.zoom),
+      radius,
       _shadowPaint,
     );
+    _shadowPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
 
-    // Draw soft halo with blur
-    _haloPaint.color = haloColor.withValues(alpha: 0.35);
-    canvas.drawCircle(screenPos, radius * 1.4, _haloPaint);
-
-    // Draw main circle with subtle gradient effect
-    final fillColor = _getNodeFillColor(node);
-    _nodeFillPaint.color = fillColor;
+    // Clean white/cream fill
+    _nodeFillPaint.color = const Color(0xFFFFFEFC);
     canvas.drawCircle(screenPos, radius, _nodeFillPaint);
 
-    // Draw inner highlight for depth
-    _nodeFillPaint.color = Colors.white.withValues(alpha: 0.4);
-    canvas.drawCircle(
-      screenPos - Offset(radius * 0.2, radius * 0.2),
-      radius * 0.3,
-      _nodeFillPaint,
-    );
-
-    // Draw border (mood color, slightly darker)
-    final borderColor = HSLColor.fromColor(moodColor)
-        .withLightness((HSLColor.fromColor(moodColor).lightness - 0.1).clamp(0.0, 1.0))
-        .toColor();
-    _nodeStrokePaint.color = borderColor;
-    _nodeStrokePaint.strokeWidth = 2.5 * viewport.zoom.clamp(0.6, 1.2);
+    // Delicate sepia border - same for all nodes, elegant and unified
+    _nodeStrokePaint.color = const Color(0xFFBBA88F);
+    _nodeStrokePaint.strokeWidth = 1.5 * viewport.zoom.clamp(0.7, 1.0);
     canvas.drawCircle(screenPos, radius, _nodeStrokePaint);
 
-    // Draw symbol/emoji in center
-    if (viewport.zoom > 0.4) {
-      _drawNodeSymbol(canvas, screenPos, radius, node);
+    // Small mood indicator dot at bottom
+    if (radius > 8) {
+      final dotRadius = 4.0 * viewport.zoom.clamp(0.5, 1.0);
+      final dotPos = screenPos + Offset(0, radius - dotRadius - 2);
+      final moodColor = _getMoodIndicatorColor(node.mood);
+      _nodeFillPaint.color = moodColor;
+      canvas.drawCircle(dotPos, dotRadius, _nodeFillPaint);
     }
 
-    // Draw photo indicator
-    if (node.hasPhotos && viewport.zoom > 0.3) {
-      _drawPhotoIndicator(canvas, screenPos, radius, viewport);
+    // Draw emoji in center (only for non-photo nodes)
+    if (viewport.zoom > 0.4 && !node.hasPhotos) {
+      _drawNodeSymbol(canvas, screenPos, radius, node);
     }
   }
 
-  Color _getNodeFillColor(AtlasNode node) {
-    // Light background that complements the mood color
-    final moodColor = _moodToColor(node.mood);
-    return Color.lerp(moodColor, Colors.white, 0.85)!;
+  /// Gets a subtle, muted mood indicator color.
+  Color _getMoodIndicatorColor(Mood mood) {
+    // Muted, elegant colors - not saturated primaries
+    if (mood.valence >= 0.2) {
+      return const Color(0xFFD4B896); // Warm sand
+    } else if (mood.valence <= -0.2) {
+      return const Color(0xFFA8B5BE); // Cool gray-blue
+    }
+    return const Color(0xFFC4BFB6); // Neutral warm gray
   }
 
   void _drawNodeSymbol(
@@ -433,37 +357,6 @@ class AtlasPainter extends CustomPainter {
       canvas,
       center - Offset(textPainter.width / 2, textPainter.height / 2),
     );
-  }
-
-  void _drawPhotoIndicator(
-    Canvas canvas,
-    Offset center,
-    double radius,
-    AtlasViewport viewport,
-  ) {
-    // Small photo badge in corner
-    final badgeRadius = radius * 0.28;
-    final badgeCenter = center + Offset(radius * 0.7, -radius * 0.7);
-
-    // Shadow
-    _photoIndicatorPaint.color = Colors.black.withValues(alpha: 0.2);
-    canvas.drawCircle(badgeCenter + const Offset(1, 1), badgeRadius, _photoIndicatorPaint);
-
-    // Background circle with gradient-like appearance
-    _photoIndicatorPaint.color = const Color(0xFF5C9CE5); // Soft blue
-    canvas.drawCircle(badgeCenter, badgeRadius, _photoIndicatorPaint);
-
-    // Inner highlight
-    _photoIndicatorPaint.color = Colors.white.withValues(alpha: 0.3);
-    canvas.drawCircle(
-      badgeCenter - Offset(badgeRadius * 0.2, badgeRadius * 0.2),
-      badgeRadius * 0.4,
-      _photoIndicatorPaint,
-    );
-
-    // Camera icon (simplified as small dot)
-    _photoIndicatorPaint.color = Colors.white;
-    canvas.drawCircle(badgeCenter, badgeRadius * 0.35, _photoIndicatorPaint);
   }
 
   void _drawSelectedHighlight(

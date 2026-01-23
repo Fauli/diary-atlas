@@ -1,10 +1,14 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/entry.dart';
 import '../../main.dart' show backupServiceProvider;
-import 'diary_screen.dart' show entryRepositoryProvider, placementServiceProvider;
+import 'diary_screen.dart'
+    show entryRepositoryProvider, photoServiceProvider, placementServiceProvider;
 
 /// Screen for creating or editing a diary entry.
 class EntryEditorScreen extends ConsumerStatefulWidget {
@@ -25,6 +29,15 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
   late double _arousal;
 
   bool _isSaving = false;
+  bool _isImportingPhotos = false;
+
+  // Photos management
+  // Existing photos from the entry (already saved)
+  late List<Photo> _existingPhotos;
+  // Photos to be removed on save
+  final List<Photo> _photosToRemove = [];
+  // New photos to be imported on save (local file paths)
+  final List<String> _pendingPhotoPaths = [];
 
   bool get _isEditing => widget.entry != null;
 
@@ -37,6 +50,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
         TextEditingController(text: widget.entry?.tags.join(', ') ?? '');
     _valence = widget.entry?.mood.valence ?? 0.0;
     _arousal = widget.entry?.mood.arousal ?? 0.0;
+    _existingPhotos = List.from(widget.entry?.photos ?? []);
   }
 
   @override
@@ -128,20 +142,77 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
                 hintText: 'e.g., work, family, travel',
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 24),
 
-            // Photos placeholder
-            OutlinedButton.icon(
-              onPressed: () {
-                // TODO: Implement photo picker
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Photo picker coming soon')),
-                );
-              },
-              icon: const Icon(Icons.add_photo_alternate_outlined),
-              label: const Text('Add Photos'),
+            // Photos section
+            _PhotosSection(
+              existingPhotos: _existingPhotos,
+              photosToRemove: _photosToRemove,
+              pendingPhotoPaths: _pendingPhotoPaths,
+              isImporting: _isImportingPhotos,
+              onAddPhotos: _pickPhotos,
+              onRemoveExisting: _removeExistingPhoto,
+              onRemovePending: _removePendingPhoto,
+              onViewPhoto: _viewPhoto,
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickPhotos() async {
+    setState(() => _isImportingPhotos = true);
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        allowMultiple: true,
+        withData: false,
+        withReadStream: false,
+      );
+
+      if (result != null && result.files.isNotEmpty) {
+        final newPaths = result.files
+            .where((file) => file.path != null)
+            .map((file) => file.path!)
+            .toList();
+
+        setState(() {
+          _pendingPhotoPaths.addAll(newPaths);
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error picking photos: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isImportingPhotos = false);
+      }
+    }
+  }
+
+  void _removeExistingPhoto(Photo photo) {
+    setState(() {
+      _photosToRemove.add(photo);
+    });
+  }
+
+  void _removePendingPhoto(String path) {
+    setState(() {
+      _pendingPhotoPaths.remove(path);
+    });
+  }
+
+  void _viewPhoto(String path, {bool isExisting = false}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => _PhotoViewerScreen(
+          photoPath: path,
+          isExisting: isExisting,
         ),
       ),
     );
@@ -153,6 +224,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     try {
       final repository = ref.read(entryRepositoryProvider);
       final placementService = ref.read(placementServiceProvider);
+      final photoService = ref.read(photoServiceProvider);
 
       // Parse tags
       final tags = _tagsController.text
@@ -166,6 +238,42 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
         arousal: _arousal,
       );
 
+      // Determine entry ID (existing or new)
+      final entryId = widget.entry?.id ?? const Uuid().v4();
+
+      // Import pending photos
+      final importedPhotos = <Photo>[];
+      for (final path in _pendingPhotoPaths) {
+        try {
+          final photoPaths = await photoService.importPhoto(path, entryId);
+          importedPhotos.add(Photo(
+            id: photoPaths.id,
+            path: photoPaths.path,
+            thumbPath: photoPaths.thumbPath,
+            width: photoPaths.width,
+            height: photoPaths.height,
+          ));
+        } catch (e) {
+          // Log error but continue with other photos
+          debugPrint('Failed to import photo: $e');
+        }
+      }
+
+      // Build final photos list: existing minus removed plus imported
+      final finalPhotos = <Photo>[
+        ..._existingPhotos.where((p) => !_photosToRemove.contains(p)),
+        ...importedPhotos,
+      ];
+
+      // Delete removed photos from storage
+      for (final photo in _photosToRemove) {
+        try {
+          await photoService.deletePhoto(photo.path, photo.thumbPath);
+        } catch (e) {
+          debugPrint('Failed to delete photo: $e');
+        }
+      }
+
       if (_isEditing) {
         // Update existing entry
         final updated = widget.entry!.copyWith(
@@ -173,6 +281,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
           body: _bodyController.text.isEmpty ? null : _bodyController.text,
           mood: mood,
           tags: tags,
+          photos: finalPhotos,
         );
         await repository.update(updated);
 
@@ -184,7 +293,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
       } else {
         // Create new entry
         final entry = Entry(
-          id: const Uuid().v4(),
+          id: entryId,
           occurredAt: DateTime.now(),
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
@@ -192,6 +301,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
           body: _bodyController.text.isEmpty ? null : _bodyController.text,
           mood: mood,
           tags: tags,
+          photos: finalPhotos,
         );
         await repository.create(entry);
 
@@ -568,5 +678,374 @@ class _MoodPickerPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _MoodPickerPainter oldDelegate) {
     return valence != oldDelegate.valence || arousal != oldDelegate.arousal;
+  }
+}
+
+/// Photos section with grid display and add button.
+class _PhotosSection extends StatelessWidget {
+  final List<Photo> existingPhotos;
+  final List<Photo> photosToRemove;
+  final List<String> pendingPhotoPaths;
+  final bool isImporting;
+  final VoidCallback onAddPhotos;
+  final void Function(Photo) onRemoveExisting;
+  final void Function(String) onRemovePending;
+  final void Function(String, {bool isExisting}) onViewPhoto;
+
+  const _PhotosSection({
+    required this.existingPhotos,
+    required this.photosToRemove,
+    required this.pendingPhotoPaths,
+    required this.isImporting,
+    required this.onAddPhotos,
+    required this.onRemoveExisting,
+    required this.onRemovePending,
+    required this.onViewPhoto,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    // Filter out photos marked for removal
+    final visibleExisting =
+        existingPhotos.where((p) => !photosToRemove.contains(p)).toList();
+    final hasPhotos = visibleExisting.isNotEmpty || pendingPhotoPaths.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Section header
+        Row(
+          children: [
+            Icon(
+              Icons.photo_library_outlined,
+              size: 20,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'Photos',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            if (hasPhotos) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '${visibleExisting.length + pendingPhotoPaths.length}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Photo grid
+        if (hasPhotos) ...[
+          SizedBox(
+            height: 100,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                // Existing photos
+                ...visibleExisting.map((photo) => _PhotoThumbnail(
+                      key: ValueKey(photo.id),
+                      imagePath: photo.thumbPath,
+                      isExisting: true,
+                      onTap: () => onViewPhoto(photo.path, isExisting: true),
+                      onRemove: () => onRemoveExisting(photo),
+                    )),
+                // Pending photos
+                ...pendingPhotoPaths.map((path) => _PhotoThumbnail(
+                      key: ValueKey(path),
+                      imagePath: path,
+                      isExisting: false,
+                      onTap: () => onViewPhoto(path, isExisting: false),
+                      onRemove: () => onRemovePending(path),
+                    )),
+                // Add button
+                _AddPhotoButton(
+                  onTap: isImporting ? null : onAddPhotos,
+                  isLoading: isImporting,
+                ),
+              ],
+            ),
+          ),
+        ] else ...[
+          // Empty state with add button
+          _EmptyPhotosState(
+            onAddPhotos: isImporting ? null : onAddPhotos,
+            isLoading: isImporting,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _PhotoThumbnail extends StatelessWidget {
+  final String imagePath;
+  final bool isExisting;
+  final VoidCallback onTap;
+  final VoidCallback onRemove;
+
+  const _PhotoThumbnail({
+    super.key,
+    required this.imagePath,
+    required this.isExisting,
+    required this.onTap,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Stack(
+        children: [
+          // Photo
+          GestureDetector(
+            onTap: onTap,
+            child: Container(
+              width: 100,
+              height: 100,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.1),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.file(
+                  File(imagePath),
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stack) => Container(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    child: Icon(
+                      Icons.broken_image_outlined,
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // Remove button
+          Positioned(
+            top: 4,
+            right: 4,
+            child: GestureDetector(
+              onTap: onRemove,
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.close,
+                  size: 16,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+
+          // "New" badge for pending photos
+          if (!isExisting)
+            Positioned(
+              bottom: 4,
+              left: 4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'New',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onPrimary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 9,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AddPhotoButton extends StatelessWidget {
+  final VoidCallback? onTap;
+  final bool isLoading;
+
+  const _AddPhotoButton({required this.onTap, required this.isLoading});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 100,
+        height: 100,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: theme.colorScheme.outline.withValues(alpha: 0.3),
+            width: 1.5,
+            style: BorderStyle.solid,
+          ),
+          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        ),
+        child: isLoading
+            ? const Center(
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.add_photo_alternate_outlined,
+                    size: 28,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Add',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class _EmptyPhotosState extends StatelessWidget {
+  final VoidCallback? onAddPhotos;
+  final bool isLoading;
+
+  const _EmptyPhotosState({required this.onAddPhotos, required this.isLoading});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return GestureDetector(
+      onTap: onAddPhotos,
+      child: Container(
+        height: 100,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: theme.colorScheme.outline.withValues(alpha: 0.2),
+          ),
+          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+        ),
+        child: isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.add_photo_alternate_outlined,
+                    size: 24,
+                    color: theme.colorScheme.outline,
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    'Add photos to your memory',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// Full-screen photo viewer.
+class _PhotoViewerScreen extends StatelessWidget {
+  final String photoPath;
+  final bool isExisting;
+
+  const _PhotoViewerScreen({
+    required this.photoPath,
+    required this.isExisting,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(
+          isExisting ? 'Photo' : 'Preview',
+          style: const TextStyle(color: Colors.white),
+        ),
+      ),
+      body: Center(
+        child: InteractiveViewer(
+          minScale: 0.5,
+          maxScale: 4.0,
+          child: Image.file(
+            File(photoPath),
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stack) => Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.broken_image_outlined,
+                  size: 64,
+                  color: theme.colorScheme.outline,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Failed to load image',
+                  style: TextStyle(color: theme.colorScheme.outline),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
