@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/db.dart';
 import 'exporter.dart';
+import 'saf_service.dart';
 
 /// Service for managing automatic backups.
 ///
@@ -14,6 +16,7 @@ import 'exporter.dart';
 /// - Automatic backups once per 24 hours
 /// - Triggered after N structural changes (debounced)
 /// - Keeps last 10 rolling backups
+/// - **Live backup**: Single file that updates on every change
 class BackupService {
   final AppDatabase _db;
 
@@ -22,6 +25,15 @@ class BackupService {
 
   /// Key for storing change count since last backup.
   static const String _changeCountKey = 'changes_since_backup';
+
+  /// Key for storing live backup directory path/URI in SharedPreferences.
+  static const String _liveBackupDirKey = 'live_backup_dir';
+
+  /// Key for storing live backup filename in SharedPreferences.
+  static const String _liveBackupFilenameKey = 'live_backup_filename';
+
+  /// Key for storing live backup enabled state.
+  static const String _liveBackupEnabledKey = 'live_backup_enabled';
 
   /// Minimum interval between automatic backups (24 hours).
   static const Duration minBackupInterval = Duration(hours: 24);
@@ -32,7 +44,11 @@ class BackupService {
   /// Debounce duration for change-triggered backups.
   static const Duration debounceDuration = Duration(minutes: 5);
 
+  /// Debounce duration for live backups (shorter, for quick saves).
+  static const Duration liveBackupDebounce = Duration(seconds: 3);
+
   Timer? _debounceTimer;
+  Timer? _liveBackupTimer;
 
   BackupService(this._db);
 
@@ -54,6 +70,7 @@ class BackupService {
   /// Records a change to the diary (entry created/updated/deleted).
   ///
   /// May trigger a debounced backup if change threshold is reached.
+  /// Also triggers a live backup if enabled.
   Future<void> recordChange() async {
     final prefs = await SharedPreferences.getInstance();
     final changeCount = (prefs.getInt(_changeCountKey) ?? 0) + 1;
@@ -66,6 +83,90 @@ class BackupService {
         await performAutoBackup();
       });
     }
+
+    // Trigger live backup if enabled
+    await _triggerLiveBackup();
+  }
+
+  /// Triggers a debounced live backup.
+  Future<void> _triggerLiveBackup() async {
+    final prefs = await SharedPreferences.getInstance();
+    final enabled = prefs.getBool(_liveBackupEnabledKey) ?? false;
+    if (!enabled) return;
+
+    // Debounce live backups
+    _liveBackupTimer?.cancel();
+    _liveBackupTimer = Timer(liveBackupDebounce, () async {
+      await performLiveBackup();
+    });
+  }
+
+  /// Performs a live backup to the configured location.
+  /// Returns error message if failed, null if successful.
+  Future<String?> performLiveBackup() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final backupDir = prefs.getString(_liveBackupDirKey);
+      final filename = prefs.getString(_liveBackupFilenameKey) ?? 'MemoryAtlas_LiveBackup.mab';
+
+      if (backupDir == null || backupDir.isEmpty) {
+        return 'Live backup folder not configured';
+      }
+
+      final exporter = BackupExporter(_db);
+
+      // Export to temp location first
+      final tempPath = await exporter.exportBackup();
+
+      // Copy to selected folder using native code (handles both paths and content URIs)
+      final success = await SafService.copyFileToSaf(
+        sourcePath: tempPath,
+        treeUri: backupDir,
+        fileName: filename,
+      );
+
+      if (!success) {
+        // Clean up temp file
+        try {
+          await File(tempPath).delete();
+        } catch (_) {}
+        return 'Failed to write backup to selected folder';
+      }
+
+      debugPrint('Live backup updated: $filename to $backupDir');
+      return null; // Success
+    } catch (e) {
+      debugPrint('Live backup failed: $e');
+      return 'Live backup failed: $e';
+    }
+  }
+
+  /// Enables live backup to the specified directory.
+  /// Returns error message if initial backup failed, null if successful.
+  Future<String?> enableLiveBackup(String backupDir, {String filename = 'MemoryAtlas_LiveBackup.mab'}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_liveBackupDirKey, backupDir);
+    await prefs.setString(_liveBackupFilenameKey, filename);
+    await prefs.setBool(_liveBackupEnabledKey, true);
+
+    // Perform initial backup immediately and return result
+    return await performLiveBackup();
+  }
+
+  /// Disables live backup.
+  Future<void> disableLiveBackup() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_liveBackupEnabledKey, false);
+  }
+
+  /// Gets the current live backup configuration.
+  Future<LiveBackupConfig> getLiveBackupConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    return LiveBackupConfig(
+      enabled: prefs.getBool(_liveBackupEnabledKey) ?? false,
+      backupDir: prefs.getString(_liveBackupDirKey),
+      filename: prefs.getString(_liveBackupFilenameKey) ?? 'MemoryAtlas_LiveBackup.mab',
+    );
   }
 
   /// Performs an automatic backup.
@@ -187,7 +288,21 @@ class BackupService {
 
   void dispose() {
     _debounceTimer?.cancel();
+    _liveBackupTimer?.cancel();
   }
+}
+
+/// Configuration for live backup feature.
+class LiveBackupConfig {
+  final bool enabled;
+  final String? backupDir;
+  final String filename;
+
+  const LiveBackupConfig({
+    required this.enabled,
+    this.backupDir,
+    this.filename = 'MemoryAtlas_LiveBackup.mab',
+  });
 }
 
 /// Information about a backup file.

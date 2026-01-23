@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/entry.dart';
-import '../../main.dart' show backupServiceProvider;
+import '../../main.dart' show backupServiceProvider, widgetServiceProvider;
 import 'diary_screen.dart'
     show entryRepositoryProvider, photoServiceProvider, placementServiceProvider;
 
@@ -400,6 +400,9 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
       // Record change for automatic backup
       ref.read(backupServiceProvider).recordChange();
 
+      // Update home screen widget
+      ref.read(widgetServiceProvider).updateWidget();
+
       if (mounted) {
         // Show error summary if any photos failed to import
         if (importErrors.isNotEmpty) {
@@ -459,6 +462,9 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
       // Record change for automatic backup
       ref.read(backupServiceProvider).recordChange();
 
+      // Update home screen widget
+      ref.read(widgetServiceProvider).updateWidget();
+
       if (mounted) {
         // Pop back to diary
         Navigator.of(context).pop();
@@ -474,6 +480,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
                 // Re-create the entry
                 await repository.create(deletedEntry);
                 ref.read(backupServiceProvider).recordChange();
+                ref.read(widgetServiceProvider).updateWidget();
               },
             ),
           ),

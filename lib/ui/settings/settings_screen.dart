@@ -11,6 +11,7 @@ import '../../backup/backup_service.dart';
 import '../../backup/exporter.dart';
 import '../../backup/importer.dart';
 import '../../backup/integrity.dart' show BackupManifest;
+import '../../backup/saf_service.dart';
 import '../../main.dart' show backupServiceProvider, databaseProvider;
 import '../diary/diary_screen.dart' show placementServiceProvider;
 import '../export/poster_export_screen.dart';
@@ -34,6 +35,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isLoadingBackup = true;
   bool _isLoadingAi = true;
   bool _isLoadingApiKey = true;
+  bool _isLoadingLiveBackup = true;
 
   // AI settings
   final _aiSettings = AiSettingsService();
@@ -41,12 +43,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   AiMode _aiMode = AiMode.off;
   bool _hasApiKey = false;
 
+  // Live backup settings
+  LiveBackupConfig? _liveBackupConfig;
+
   @override
   void initState() {
     super.initState();
     _loadBackupInfo();
     _loadAiSettings();
     _loadApiKeyStatus();
+    _loadLiveBackupConfig();
   }
 
   Future<void> _loadApiKeyStatus() async {
@@ -78,6 +84,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       setState(() {
         _aiMode = mode;
         _isLoadingAi = false;
+      });
+    }
+  }
+
+  Future<void> _loadLiveBackupConfig() async {
+    final service = ref.read(backupServiceProvider);
+    final config = await service.getLiveBackupConfig();
+    if (mounted) {
+      setState(() {
+        _liveBackupConfig = config;
+        _isLoadingLiveBackup = false;
       });
     }
   }
@@ -181,6 +198,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             trailing: const Icon(Icons.chevron_right),
             onTap: _showBackupHistory,
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.sync_outlined),
+            title: const Text('Live Backup'),
+            subtitle: _isLoadingLiveBackup
+                ? const Text('Loading...')
+                : Text(_liveBackupConfig?.enabled == true
+                    ? 'Auto-saves: ${_liveBackupConfig?.filename ?? "MemoryAtlas_LiveBackup.mab"}'
+                    : 'Automatically backup on every change'),
+            value: _liveBackupConfig?.enabled ?? false,
+            onChanged: _isLoadingLiveBackup
+                ? null
+                : (value) async {
+                    if (value) {
+                      await _configureLiveBackup();
+                    } else {
+                      await _disableLiveBackup();
+                    }
+                  },
+          ),
+          if (_liveBackupConfig?.enabled == true)
+            ListTile(
+              leading: const SizedBox(width: 24),
+              title: const Text('Change Location'),
+              subtitle: const Text('Tap to select a different folder'),
+              trailing: const Icon(Icons.folder_outlined),
+              onTap: _configureLiveBackup,
+            ),
           const Divider(),
 
           // AI section
@@ -306,11 +350,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _exportBackup() async {
+    // First, ask user to pick a folder using SAF
+    final treeUri = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: 'Choose where to save backup',
+    );
+
+    if (treeUri == null) return;
+
     setState(() => _isExporting = true);
 
     try {
-      final service = ref.read(backupServiceProvider);
-      final path = await service.createManualBackup();
+      final db = ref.read(databaseProvider);
+      final exporter = BackupExporter(db);
+
+      // Generate filename with timestamp
+      final timestamp = DateTime.now();
+      final filename = 'MemoryAtlasBackup_${timestamp.year}-${_pad(timestamp.month)}-${_pad(timestamp.day)}_${_pad(timestamp.hour)}${_pad(timestamp.minute)}.mab';
+
+      // Export to temp location first
+      final tempPath = await exporter.exportBackup();
+
+      // Copy to SAF location using native code
+      await SafService.copyFileToSaf(
+        sourcePath: tempPath,
+        treeUri: treeUri,
+        fileName: filename,
+      );
 
       if (mounted) {
         setState(() {
@@ -319,30 +384,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _backupsStale = false;
         });
 
-        // Show options to share or just confirm
-        final action = await showDialog<String>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Backup Created'),
-            content: const Text(
-              'Your backup has been created. Would you like to share it?',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, 'close'),
-                child: const Text('Done'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, 'share'),
-                child: const Text('Share'),
-              ),
-            ],
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Backup saved: $filename'),
+            duration: const Duration(seconds: 4),
           ),
         );
-
-        if (action == 'share') {
-          await Share.shareXFiles([XFile(path)], subject: 'Memory Atlas Backup');
-        }
       }
     } catch (e) {
       if (mounted) {
@@ -353,6 +400,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       }
     }
   }
+
+  String _pad(int n) => n.toString().padLeft(2, '0');
 
   Future<void> _restoreBackup() async {
     // First pick the file
@@ -367,7 +416,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (filePath == null) return;
 
     final file = File(filePath);
+    await _restoreFromFile(file);
+  }
 
+  Future<void> _restoreFromFile(File file) async {
     // Validate backup first
     final validation = await BackupImporter.validateBackup(file);
     if (!validation.isValid) {
@@ -514,11 +566,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   children: [
                     if (manualBackups.isNotEmpty) ...[
                       const _SectionHeader(title: 'Manual Backups'),
-                      ...manualBackups.map((b) => _BackupTile(backup: b)),
+                      ...manualBackups.map((b) => _BackupTile(
+                        backup: b,
+                        onRestore: () {
+                          Navigator.pop(context);
+                          _restoreFromFile(File(b.path));
+                        },
+                      )),
                     ],
                     if (autoBackups.isNotEmpty) ...[
                       const _SectionHeader(title: 'Automatic Backups'),
-                      ...autoBackups.map((b) => _BackupTile(backup: b)),
+                      ...autoBackups.map((b) => _BackupTile(
+                        backup: b,
+                        onRestore: () {
+                          Navigator.pop(context);
+                          _restoreFromFile(File(b.path));
+                        },
+                      )),
                     ],
                     if (manualBackups.isEmpty && autoBackups.isEmpty)
                       const Padding(
@@ -624,6 +688,55 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     if (result == true && mounted) {
       await _loadApiKeyStatus();
+    }
+  }
+
+  Future<void> _configureLiveBackup() async {
+    // Use FilePicker to get directory path
+    final selectedPath = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: 'Choose Backup Folder',
+    );
+
+    if (selectedPath == null) return;
+
+    final service = ref.read(backupServiceProvider);
+    final error = await service.enableLiveBackup(selectedPath);
+
+    if (mounted) {
+      await _loadLiveBackupConfig();
+      if (context.mounted) {
+        if (error != null) {
+          // Show error
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Live backup failed: $error'),
+              backgroundColor: Theme.of(context).colorScheme.error,
+              duration: const Duration(seconds: 5),
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Live backup enabled! File will be updated on every change.'),
+              duration: Duration(seconds: 4),
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _disableLiveBackup() async {
+    final service = ref.read(backupServiceProvider);
+    await service.disableLiveBackup();
+
+    if (mounted) {
+      await _loadLiveBackupConfig();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Live backup disabled')),
+        );
+      }
     }
   }
 }
@@ -852,8 +965,9 @@ class _SectionHeader extends StatelessWidget {
 
 class _BackupTile extends StatelessWidget {
   final BackupInfo backup;
+  final VoidCallback? onRestore;
 
-  const _BackupTile({required this.backup});
+  const _BackupTile({required this.backup, this.onRestore});
 
   @override
   Widget build(BuildContext context) {
@@ -861,11 +975,22 @@ class _BackupTile extends StatelessWidget {
       leading: const Icon(Icons.archive_outlined),
       title: Text(backup.filename),
       subtitle: Text('${backup.formattedDate} - ${backup.formattedSize}'),
-      trailing: IconButton(
-        icon: const Icon(Icons.share_outlined),
-        onPressed: () async {
-          await Share.shareXFiles([XFile(backup.path)]);
-        },
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: const Icon(Icons.restore_outlined),
+            tooltip: 'Restore from this backup',
+            onPressed: onRestore,
+          ),
+          IconButton(
+            icon: const Icon(Icons.share_outlined),
+            tooltip: 'Share',
+            onPressed: () async {
+              await Share.shareXFiles([XFile(backup.path)]);
+            },
+          ),
+        ],
       ),
     );
   }

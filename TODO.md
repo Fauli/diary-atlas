@@ -371,7 +371,7 @@ See `PLAN.md` for product vision and `CLAUDE.md` for architecture rules.
 - [x] Printable atlas poster export (PDF) - spiral layout, multiple styles (colorful/minimal/warm), paper sizes
 - [x] Import/merge mode (vs replace-only)
 - [x] Personal entries flag - mark entries as personal to hide from widgets
-- [ ] Widget for home screen
+- [x] Widget for home screen (Android complete, iOS requires Xcode widget extension setup)
 - [ ] Nicer design
 
 ---

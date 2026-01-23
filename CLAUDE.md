@@ -299,6 +299,35 @@ When touching backups:
 
 ---
 
+## 11.1) CRITICAL: Installing the App (NEVER USE flutter install)
+
+**⚠️ NEVER use `flutter install` - it DELETES ALL USER DATA!**
+
+`flutter install` uninstalls the old app first, which **permanently deletes**:
+- The diary database
+- All photos
+- All internal backups
+- All user settings
+
+### Safe install command (ALWAYS USE THIS):
+
+```bash
+# Build the APK
+flutter build apk --release
+
+# Install WITHOUT deleting data (use adb install -r)
+~/Library/Android/sdk/platform-tools/adb install -r build/app/outputs/flutter-apk/app-release.apk
+```
+
+The `-r` flag means "replace" - it updates the app while **preserving all user data**.
+
+### Before ANY install, remind the user:
+1. Ensure Live Backup is enabled and pointing to an EXTERNAL folder (not app sandbox)
+2. Consider creating a manual backup first
+3. Verify the backup file exists in the external location
+
+---
+
 ## 12) Definition of Done (MVP)
 
 A feature is “done” only if:

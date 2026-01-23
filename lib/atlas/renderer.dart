@@ -37,7 +37,6 @@ class AtlasPainter extends CustomPainter {
   static final _regionBorderPaint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.5;
-  static final _lightRayPaint = Paint()..style = PaintingStyle.fill;
 
   AtlasPainter(this.state);
 
@@ -70,37 +69,6 @@ class AtlasPainter extends CustomPainter {
     final selected = state.selectedNode;
     if (selected != null) {
       _drawSelectedHighlight(canvas, selected, viewport);
-    }
-  }
-
-  void _drawLightRays(Canvas canvas, Size size, AtlasViewport viewport) {
-    // 3 soft warm rays from top for atmospheric warmth
-    for (int i = 0; i < 3; i++) {
-      final xBase = size.width * (0.15 + i * 0.35);
-      // Slight offset based on viewport for subtle parallax
-      final xOffset = xBase - viewport.center.dx * 0.03;
-
-      // Create path for light ray
-      final path = Path()
-        ..moveTo(xOffset - 40, -20)
-        ..lineTo(xOffset + 40, -20)
-        ..lineTo(xOffset + 180, size.height + 20)
-        ..lineTo(xOffset - 120, size.height + 20)
-        ..close();
-
-      // Warm sunlight gradient
-      _lightRayPaint.shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          const Color(0xFFFFF8E7).withValues(alpha: 0.06),
-          const Color(0xFFFFF8E7).withValues(alpha: 0.02),
-          const Color(0xFFFFF8E7).withValues(alpha: 0.0),
-        ],
-        stops: const [0.0, 0.4, 1.0],
-      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
-
-      canvas.drawPath(path, _lightRayPaint);
     }
   }
 

@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'backup/backup_service.dart';
 import 'data/db.dart';
+import 'data/repositories/entry_repository.dart';
 import 'ui/diary/timeline_screen.dart';
 import 'ui/theme/app_theme.dart';
+import 'widget/widget_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,11 +18,22 @@ void main() async {
   final backupService = BackupService(database);
   backupService.checkAndBackup(); // Fire-and-forget, runs in background
 
+  // Initialize widget service
+  final entryRepository = EntryRepository(database);
+  final widgetService = WidgetService(entryRepository);
+
+  // Register widget interactivity (for click handling)
+  WidgetService.registerInteractivity();
+
+  // Initial widget update
+  widgetService.updateWidget();
+
   runApp(
     ProviderScope(
       overrides: [
         databaseProvider.overrideWithValue(database),
         backupServiceProvider.overrideWithValue(backupService),
+        widgetServiceProvider.overrideWithValue(widgetService),
       ],
       child: const MemoryAtlasApp(),
     ),
@@ -36,6 +49,12 @@ final databaseProvider = Provider<AppDatabase>((ref) {
 /// Overridden in main() with the pre-initialized instance.
 final backupServiceProvider = Provider<BackupService>((ref) {
   throw UnimplementedError('BackupService must be overridden in ProviderScope');
+});
+
+/// Provider for the widget service.
+/// Overridden in main() with the pre-initialized instance.
+final widgetServiceProvider = Provider<WidgetService>((ref) {
+  throw UnimplementedError('WidgetService must be overridden in ProviderScope');
 });
 
 class MemoryAtlasApp extends StatelessWidget {
