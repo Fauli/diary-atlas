@@ -6,13 +6,18 @@ import '../../domain/entry.dart' as domain;
 import '../../domain/filter.dart';
 import '../db.dart';
 
+/// Callback for when diary data changes (for backup triggers).
+typedef OnDataChangedCallback = void Function();
+
 /// Repository for diary entries.
 ///
 /// Provides CRUD operations and converts between domain models and database rows.
 class EntryRepository {
   final AppDatabase _db;
+  final OnDataChangedCallback? _onDataChanged;
 
-  EntryRepository(this._db);
+  EntryRepository(this._db, {OnDataChangedCallback? onDataChanged})
+      : _onDataChanged = onDataChanged;
 
   /// Creates a new entry.
   Future<void> create(domain.Entry entry) async {
@@ -29,6 +34,7 @@ class EntryRepository {
             createdAt: DateTime.now(),
           ));
     }
+    _onDataChanged?.call();
   }
 
   /// Updates an existing entry.
@@ -50,6 +56,7 @@ class EntryRepository {
             createdAt: DateTime.now(),
           ));
     }
+    _onDataChanged?.call();
   }
 
   /// Deletes an entry by ID.
@@ -58,6 +65,7 @@ class EntryRepository {
     await (_db.delete(_db.photos)..where((p) => p.entryId.equals(id))).go();
     // Delete entry
     await (_db.delete(_db.entries)..where((e) => e.id.equals(id))).go();
+    _onDataChanged?.call();
   }
 
   /// Gets an entry by ID.
@@ -73,20 +81,32 @@ class EntryRepository {
     return _fromRow(row, photos);
   }
 
+  /// Batch fetches photos for multiple entries in a single query.
+  Future<Map<String, List<Photo>>> _fetchPhotosForEntries(List<String> entryIds) async {
+    if (entryIds.isEmpty) return {};
+
+    final photos = await (_db.select(_db.photos)
+      ..where((p) => p.entryId.isIn(entryIds)))
+      .get();
+
+    final photoMap = <String, List<Photo>>{};
+    for (final photo in photos) {
+      photoMap.putIfAbsent(photo.entryId, () => []).add(photo);
+    }
+    return photoMap;
+  }
+
   /// Gets all entries, ordered by occurredAt descending.
   Future<List<domain.Entry>> getAll() async {
     final rows = await (_db.select(_db.entries)
           ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
         .get();
 
-    final entries = <domain.Entry>[];
-    for (final row in rows) {
-      final photos = await (_db.select(_db.photos)
-            ..where((p) => p.entryId.equals(row.id)))
-          .get();
-      entries.add(_fromRow(row, photos));
-    }
-    return entries;
+    // Batch fetch all photos in a single query
+    final entryIds = rows.map((r) => r.id).toList();
+    final photoMap = await _fetchPhotosForEntries(entryIds);
+
+    return rows.map((row) => _fromRow(row, photoMap[row.id] ?? [])).toList();
   }
 
   /// Watches all entries as a stream, ordered by occurredAt descending.
@@ -95,14 +115,11 @@ class EntryRepository {
       ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]);
 
     return query.watch().asyncMap((rows) async {
-      final entries = <domain.Entry>[];
-      for (final row in rows) {
-        final photos = await (_db.select(_db.photos)
-              ..where((p) => p.entryId.equals(row.id)))
-            .get();
-        entries.add(_fromRow(row, photos));
-      }
-      return entries;
+      // Batch fetch all photos in a single query
+      final entryIds = rows.map((r) => r.id).toList();
+      final photoMap = await _fetchPhotosForEntries(entryIds);
+
+      return rows.map((row) => _fromRow(row, photoMap[row.id] ?? [])).toList();
     });
   }
 
@@ -115,25 +132,27 @@ class EntryRepository {
           ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
         .get();
 
-    final entries = <domain.Entry>[];
-    for (final row in rows) {
-      final photos = await (_db.select(_db.photos)
-            ..where((p) => p.entryId.equals(row.id)))
-          .get();
-      entries.add(_fromRow(row, photos));
-    }
-    return entries;
+    // Batch fetch all photos in a single query
+    final entryIds = rows.map((r) => r.id).toList();
+    final photoMap = await _fetchPhotosForEntries(entryIds);
+
+    return rows.map((row) => _fromRow(row, photoMap[row.id] ?? [])).toList();
   }
 
   /// Full-text search on entries.
   Future<List<domain.Entry>> search(String query) async {
     final ids = await _db.searchEntries(query);
-    final entries = <domain.Entry>[];
-    for (final id in ids) {
-      final entry = await getById(id);
-      if (entry != null) entries.add(entry);
-    }
-    return entries;
+    if (ids.isEmpty) return [];
+
+    // Batch fetch entries and photos
+    final rows = await (_db.select(_db.entries)
+          ..where((e) => e.id.isIn(ids))
+          ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
+        .get();
+
+    final photoMap = await _fetchPhotosForEntries(ids);
+
+    return rows.map((row) => _fromRow(row, photoMap[row.id] ?? [])).toList();
   }
 
   /// Gets entries matching filter criteria.

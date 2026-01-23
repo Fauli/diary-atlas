@@ -10,7 +10,8 @@ import '../../ai/openai_service.dart';
 import '../../backup/backup_service.dart';
 import '../../backup/exporter.dart';
 import '../../backup/importer.dart';
-import '../../main.dart' show backupServiceProvider;
+import '../../backup/integrity.dart' show BackupManifest;
+import '../../main.dart' show backupServiceProvider, databaseProvider;
 import '../diary/diary_screen.dart' show placementServiceProvider;
 
 /// Settings screen with backup, AI, and appearance options.
@@ -26,6 +27,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isExporting = false;
   bool _isRestoring = false;
   bool _isRebuilding = false;
+  bool _backupsStale = false;
+
+  // Loading states
+  bool _isLoadingBackup = true;
+  bool _isLoadingAi = true;
+  bool _isLoadingApiKey = true;
 
   // AI settings
   final _aiSettings = AiSettingsService();
@@ -44,16 +51,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _loadApiKeyStatus() async {
     final hasKey = await _openAi.hasApiKey();
     if (mounted) {
-      setState(() => _hasApiKey = hasKey);
+      setState(() {
+        _hasApiKey = hasKey;
+        _isLoadingApiKey = false;
+      });
     }
   }
 
   Future<void> _loadBackupInfo() async {
     final service = ref.read(backupServiceProvider);
     final lastBackup = await service.getLastBackupTime();
+    final stale = await service.areBackupsStale();
     if (mounted) {
       setState(() {
         _lastBackupTime = lastBackup;
+        _backupsStale = stale;
+        _isLoadingBackup = false;
       });
     }
   }
@@ -63,6 +76,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (mounted) {
       setState(() {
         _aiMode = mode;
+        _isLoadingAi = false;
       });
     }
   }
@@ -77,12 +91,66 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         children: [
           // Backup section
           _SectionHeader(title: 'Backup'),
+          // Stale backup warning
+          if (_backupsStale && !_isLoadingBackup)
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.errorContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    color: Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Backup needed',
+                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onErrorContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _lastBackupTime == null
+                              ? 'You haven\'t created a backup yet'
+                              : 'Your last backup was over a week ago',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onErrorContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _isExporting ? null : _exportBackup,
+                    child: Text(
+                      'Backup now',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ListTile(
             leading: const Icon(Icons.backup_outlined),
             title: const Text('Export Backup'),
-            subtitle: Text(_lastBackupTime != null
-                ? 'Last backup: ${_formatDate(_lastBackupTime!)}'
-                : 'No backups yet'),
+            subtitle: _isLoadingBackup
+                ? const Text('Loading...')
+                : Text(_lastBackupTime != null
+                    ? 'Last backup: ${_formatDate(_lastBackupTime!)}'
+                    : 'No backups yet'),
             trailing: _isExporting
                 ? const SizedBox(
                     width: 24,
@@ -90,7 +158,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.chevron_right),
-            onTap: _isExporting ? null : _exportBackup,
+            onTap: _isExporting || _isLoadingBackup ? null : _exportBackup,
           ),
           ListTile(
             leading: const Icon(Icons.restore_outlined),
@@ -119,20 +187,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           SwitchListTile(
             secondary: const Icon(Icons.auto_awesome_outlined),
             title: const Text('AI Clustering'),
-            subtitle: Text(_aiMode == AiMode.off
-                ? 'Use AI to group similar memories'
-                : 'Mode: ${_aiMode.displayName}'),
+            subtitle: _isLoadingAi
+                ? const Text('Loading...')
+                : Text(_aiMode == AiMode.off
+                    ? 'Use AI to group similar memories'
+                    : 'Mode: ${_aiMode.displayName}'),
             value: _aiMode != AiMode.off,
-            onChanged: (value) async {
-              if (value) {
-                // Show mode selection dialog
-                await _showAiModeDialog();
-              } else {
-                // Turn off AI
-                await _aiSettings.setAiMode(AiMode.off);
-                setState(() => _aiMode = AiMode.off);
-              }
-            },
+            onChanged: _isLoadingAi
+                ? null
+                : (value) async {
+                    if (value) {
+                      // Show mode selection dialog
+                      await _showAiModeDialog();
+                    } else {
+                      // Turn off AI
+                      await _aiSettings.setAiMode(AiMode.off);
+                      setState(() => _aiMode = AiMode.off);
+                    }
+                  },
           ),
           if (_aiMode != AiMode.off)
             ListTile(
@@ -146,14 +218,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ListTile(
               leading: const SizedBox(width: 24),
               title: const Text('OpenAI API Key'),
-              subtitle: Text(_hasApiKey
-                  ? 'API key configured'
-                  : 'Required for remote AI'),
-              trailing: Icon(
-                _hasApiKey ? Icons.check_circle : Icons.warning_amber,
-                color: _hasApiKey ? Colors.green : Colors.orange,
-              ),
-              onTap: _showApiKeyDialog,
+              subtitle: _isLoadingApiKey
+                  ? const Text('Loading...')
+                  : Text(_hasApiKey
+                      ? 'API key configured'
+                      : 'Required for remote AI'),
+              trailing: _isLoadingApiKey
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      _hasApiKey ? Icons.check_circle : Icons.warning_amber,
+                      color: _hasApiKey ? Colors.green : Colors.orange,
+                    ),
+              onTap: _isLoadingApiKey ? null : _showApiKeyDialog,
             ),
           const Divider(),
 
@@ -219,8 +299,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final path = await service.createManualBackup();
 
       if (mounted) {
-        setState(() => _isExporting = false);
-        _lastBackupTime = DateTime.now();
+        setState(() {
+          _isExporting = false;
+          _lastBackupTime = DateTime.now();
+          _backupsStale = false;
+        });
 
         // Show options to share or just confirm
         final action = await showDialog<String>(
@@ -258,35 +341,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _restoreBackup() async {
-    // Warn user first
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Restore Backup'),
-        content: const Text(
-          'This will replace all your current diary data with the backup. '
-          'This action cannot be undone.\n\n'
-          'Are you sure you want to continue?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Restore'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    // Pick file
+    // First pick the file
     final result = await FilePicker.platform.pickFiles(
       type: FileType.any,
       allowMultiple: false,
@@ -297,43 +352,109 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final filePath = result.files.first.path;
     if (filePath == null) return;
 
+    final file = File(filePath);
+
+    // Validate backup first
+    final validation = await BackupImporter.validateBackup(file);
+    if (!validation.isValid) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Invalid backup: ${validation.errors.join(", ")}'),
+          ),
+        );
+      }
+      return;
+    }
+
+    // Get backup info and merge preview
+    final manifest = await BackupImporter.getBackupInfo(file);
+    final db = ref.read(databaseProvider);
+    final preview = await BackupImporter.previewMerge(file, db);
+
+    if (!mounted) return;
+
+    // Show import options dialog
+    final importAction = await showDialog<_ImportAction>(
+      context: context,
+      builder: (context) => _ImportOptionsDialog(
+        manifest: manifest,
+        preview: preview,
+      ),
+    );
+
+    if (importAction == null) return;
+
     setState(() => _isRestoring = true);
 
     try {
-      final file = File(filePath);
-      final restoreResult = await BackupImporter.restoreBackup(file);
+      if (importAction.mode == _ImportMode.replace) {
+        // Full replace restore
+        final restoreResult = await BackupImporter.restoreBackup(file);
 
-      if (mounted) {
-        setState(() => _isRestoring = false);
+        if (mounted) {
+          setState(() => _isRestoring = false);
 
-        if (restoreResult.success) {
-          await showDialog(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Restore Complete'),
-              content: Text(
-                '${restoreResult.message}\n\n'
-                'Please restart the app to see your restored data.',
-              ),
-              actions: [
-                FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('OK'),
+          if (restoreResult.success) {
+            await showDialog(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Restore Complete'),
+                content: Text(
+                  '${restoreResult.message}\n\n'
+                  'Please restart the app to see your restored data.',
                 ),
-              ],
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(restoreResult.message)),
-          );
+                actions: [
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('OK'),
+                  ),
+                ],
+              ),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(restoreResult.message)),
+            );
+          }
+        }
+      } else {
+        // Merge mode
+        final mergeResult = await BackupImporter.mergeBackup(
+          file,
+          db,
+          conflictStrategy: importAction.conflictStrategy,
+        );
+
+        if (mounted) {
+          setState(() => _isRestoring = false);
+
+          if (mergeResult.success) {
+            await showDialog(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Merge Complete'),
+                content: Text(mergeResult.message),
+                actions: [
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('OK'),
+                  ),
+                ],
+              ),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(mergeResult.message)),
+            );
+          }
         }
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isRestoring = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Restore failed: $e')),
+          SnackBar(content: Text('Import failed: $e')),
         );
       }
     }
@@ -964,5 +1085,405 @@ class _AiModeDialogState extends State<_AiModeDialog> {
       return true;
     }
     return false;
+  }
+}
+
+/// Import mode selection.
+enum _ImportMode { replace, merge }
+
+/// Result of import options dialog.
+class _ImportAction {
+  final _ImportMode mode;
+  final MergeConflictStrategy conflictStrategy;
+
+  const _ImportAction({
+    required this.mode,
+    this.conflictStrategy = MergeConflictStrategy.skipExisting,
+  });
+}
+
+/// Dialog for choosing import options (replace vs merge).
+class _ImportOptionsDialog extends StatefulWidget {
+  final BackupManifest? manifest;
+  final MergePreview? preview;
+
+  const _ImportOptionsDialog({
+    required this.manifest,
+    required this.preview,
+  });
+
+  @override
+  State<_ImportOptionsDialog> createState() => _ImportOptionsDialogState();
+}
+
+class _ImportOptionsDialogState extends State<_ImportOptionsDialog> {
+  _ImportMode _mode = _ImportMode.merge;
+  MergeConflictStrategy _conflictStrategy = MergeConflictStrategy.skipExisting;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final preview = widget.preview;
+    final manifest = widget.manifest;
+
+    return AlertDialog(
+      title: const Text('Import Backup'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Backup info
+              if (manifest != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.archive_outlined,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${manifest.entryCount} entries, ${manifest.photoCount} photos',
+                              style: theme.textTheme.titleSmall,
+                            ),
+                            Text(
+                              'Created ${_formatBackupDate(manifest.createdAt)}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+
+              // Merge preview
+              if (preview != null && _mode == _ImportMode.merge) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Merge Preview',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _buildPreviewRow(
+                        Icons.add_circle_outline,
+                        '${preview.newEntries} new entries',
+                        Colors.green,
+                      ),
+                      if (preview.conflictingEntries > 0)
+                        _buildPreviewRow(
+                          Icons.warning_amber_outlined,
+                          '${preview.conflictingEntries} already exist',
+                          Colors.orange,
+                        ),
+                      if (preview.newPhotos > 0)
+                        _buildPreviewRow(
+                          Icons.photo_outlined,
+                          '${preview.newPhotos} new photos',
+                          Colors.blue,
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+
+              // Import mode selection
+              Text(
+                'Import Mode',
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+
+              // Merge option
+              _buildModeOption(
+                mode: _ImportMode.merge,
+                title: 'Merge',
+                subtitle: 'Add new entries, keep existing data',
+                icon: Icons.merge_type,
+                recommended: true,
+              ),
+              const SizedBox(height: 8),
+
+              // Replace option
+              _buildModeOption(
+                mode: _ImportMode.replace,
+                title: 'Replace All',
+                subtitle: 'Delete current diary and restore from backup',
+                icon: Icons.swap_horiz,
+                isDestructive: true,
+              ),
+
+              // Conflict handling (only shown for merge mode with conflicts)
+              if (_mode == _ImportMode.merge &&
+                  preview != null &&
+                  preview.conflictingEntries > 0) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'When entries already exist:',
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                _buildConflictOption(
+                  strategy: MergeConflictStrategy.skipExisting,
+                  title: 'Keep current',
+                  subtitle: 'Skip entries that already exist',
+                ),
+                _buildConflictOption(
+                  strategy: MergeConflictStrategy.overwriteExisting,
+                  title: 'Use backup version',
+                  subtitle: 'Replace with backup entries',
+                ),
+                _buildConflictOption(
+                  strategy: MergeConflictStrategy.keepBoth,
+                  title: 'Keep both',
+                  subtitle: 'Import as separate entries',
+                ),
+              ],
+
+              // Warning for replace mode
+              if (_mode == _ImportMode.replace) ...[
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.errorContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber,
+                        color: theme.colorScheme.onErrorContainer,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'This will permanently delete all current diary '
+                          'entries and replace them with the backup.',
+                          style: TextStyle(
+                            color: theme.colorScheme.onErrorContainer,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(
+            context,
+            _ImportAction(
+              mode: _mode,
+              conflictStrategy: _conflictStrategy,
+            ),
+          ),
+          style: _mode == _ImportMode.replace
+              ? FilledButton.styleFrom(
+                  backgroundColor: theme.colorScheme.error,
+                )
+              : null,
+          child: Text(_mode == _ImportMode.replace ? 'Replace' : 'Merge'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPreviewRow(IconData icon, String text, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 8),
+          Text(text),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeOption({
+    required _ImportMode mode,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    bool recommended = false,
+    bool isDestructive = false,
+  }) {
+    final theme = Theme.of(context);
+    final isSelected = _mode == mode;
+
+    return InkWell(
+      onTap: () => setState(() => _mode = mode),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: isSelected
+                ? (isDestructive
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.primary)
+                : theme.colorScheme.outline.withValues(alpha: 0.5),
+            width: isSelected ? 2 : 1,
+          ),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              isSelected
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              color: isSelected
+                  ? (isDestructive
+                      ? theme.colorScheme.error
+                      : theme.colorScheme.primary)
+                  : theme.colorScheme.outline,
+            ),
+            const SizedBox(width: 12),
+            Icon(
+              icon,
+              color: isDestructive ? theme.colorScheme.error : null,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: isDestructive ? theme.colorScheme.error : null,
+                        ),
+                      ),
+                      if (recommended) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            'Recommended',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildConflictOption({
+    required MergeConflictStrategy strategy,
+    required String title,
+    required String subtitle,
+  }) {
+    final theme = Theme.of(context);
+    final isSelected = _conflictStrategy == strategy;
+
+    return InkWell(
+      onTap: () => setState(() => _conflictStrategy = strategy),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Icon(
+              isSelected
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              size: 20,
+              color: isSelected
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.outline,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: theme.textTheme.bodyMedium),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatBackupDate(DateTime date) {
+    final now = DateTime.now();
+    final diff = now.difference(date);
+
+    if (diff.inDays == 0) return 'today';
+    if (diff.inDays == 1) return 'yesterday';
+    if (diff.inDays < 7) return '${diff.inDays} days ago';
+
+    return '${date.day}/${date.month}/${date.year}';
   }
 }

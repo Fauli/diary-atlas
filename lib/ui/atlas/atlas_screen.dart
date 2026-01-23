@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../constellation/constellation_screen.dart';
 import 'atlas_view.dart';
 
 /// Main atlas screen with interactive pan/zoom view.
@@ -33,9 +34,22 @@ class _AtlasScreenState extends ConsumerState<AtlasScreen> {
     final hasNodes = state.nodes.isNotEmpty;
 
     return Scaffold(
+      backgroundColor: const Color(0xFF2A9D8F), // Match gradient bottom edge
       appBar: AppBar(
         title: const Text('Atlas'),
         actions: [
+          // Year constellation
+          IconButton(
+            icon: const Icon(Icons.auto_awesome),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (context) => const ConstellationScreen(),
+                ),
+              );
+            },
+            tooltip: 'Year Constellation',
+          ),
           // Zoom controls
           IconButton(
             icon: const Icon(Icons.remove),

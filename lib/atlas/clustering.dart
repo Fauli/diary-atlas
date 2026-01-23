@@ -103,6 +103,14 @@ class ClusteringService {
     return _createNewCluster(entry);
   }
 
+  /// Creates a new cluster for the entry (public API for manual moves).
+  static Cluster createNewCluster({
+    required Entry entry,
+    required List<Cluster> existingClusters,
+  }) {
+    return _createNewCluster(entry).cluster;
+  }
+
   /// Creates a new cluster for the entry.
   static ClusteringResult _createNewCluster(Entry entry) {
     // Generate label from entry tags/title

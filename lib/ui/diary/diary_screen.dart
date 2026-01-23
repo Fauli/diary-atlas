@@ -10,13 +10,20 @@ import '../../data/services/photo_service.dart';
 import '../../domain/entry.dart';
 import '../../main.dart';
 import '../atlas/atlas_screen.dart';
+import '../constellation/constellation_screen.dart';
 import '../settings/settings_screen.dart';
 import 'entry_editor_screen.dart';
+import 'search_screen.dart';
 
 /// Provider for the entry repository.
+/// Wired up to notify the backup service when data changes.
 final entryRepositoryProvider = Provider<EntryRepository>((ref) {
   final db = ref.watch(databaseProvider);
-  return EntryRepository(db);
+  final backupService = ref.watch(backupServiceProvider);
+  return EntryRepository(
+    db,
+    onDataChanged: () => backupService.recordChange(),
+  );
 });
 
 /// Provider for the cluster repository.
@@ -61,7 +68,11 @@ class DiaryScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.search),
             onPressed: () {
-              // TODO: Implement search (Milestone 2)
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (context) => const SearchScreen(),
+                ),
+              );
             },
           ),
           IconButton(
@@ -73,6 +84,17 @@ class DiaryScreen extends ConsumerWidget {
                 ),
               );
             },
+          ),
+          IconButton(
+            icon: const Icon(Icons.auto_awesome),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (context) => const ConstellationScreen(),
+                ),
+              );
+            },
+            tooltip: 'Year Constellation',
           ),
           IconButton(
             icon: const Icon(Icons.settings_outlined),

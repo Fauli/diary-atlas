@@ -5,60 +5,54 @@ import 'atlas_state.dart';
 
 /// Computes and renders cluster region boundaries.
 ///
-/// Creates soft "island" shapes around clusters of nodes.
+/// Creates soft, organic "island" shapes around clusters of nodes
+/// that feel natural and blob-like rather than geometric.
 class RegionComputer {
   RegionComputer._();
 
-  /// Padding around the convex hull to create softer boundaries.
-  static const double regionPadding = 40.0;
+  /// Padding around nodes to create softer boundaries.
+  static const double regionPadding = 50.0;
 
   /// Corner radius for smoothing the region shape.
-  static const double cornerRadius = 30.0;
+  static const double cornerRadius = 60.0;
 
-  /// Computes a smooth region path for a set of nodes.
+  /// Computes an organic blob region path for a set of nodes.
   ///
-  /// Returns null if there are fewer than 3 nodes (can't form a region).
+  /// Returns null if nodes are empty.
   static Path? computeRegionPath(List<AtlasNode> nodes) {
-    if (nodes.length < 3) {
-      // For 1-2 nodes, create a simple circle/ellipse
-      if (nodes.isEmpty) return null;
+    if (nodes.isEmpty) return null;
 
-      if (nodes.length == 1) {
-        return _createCirclePath(nodes[0].position, regionPadding + AtlasNode.radius);
-      }
-
-      // Two nodes: create an ellipse/capsule shape
-      return _createCapsulePath(nodes[0].position, nodes[1].position, regionPadding + AtlasNode.radius);
+    if (nodes.length == 1) {
+      return _createSingleNodeIsland(nodes[0]);
     }
 
-    // Get positions
-    final points = nodes.map((n) => n.position).toList();
+    if (nodes.length == 2) {
+      return _createTwoNodeCapsule(nodes[0], nodes[1]);
+    }
 
-    // Compute convex hull
-    final hull = _convexHull(points);
-    if (hull.length < 3) return null;
-
-    // Expand hull outward by padding
-    final expanded = _expandPolygon(hull, regionPadding + AtlasNode.radius);
-
-    // Create smooth path with rounded corners
-    return _createSmoothPath(expanded);
+    // For 3+ nodes, create organic blob path
+    return _createBlobPath(nodes);
   }
 
-  /// Creates a circular path.
-  static Path _createCirclePath(Offset center, double radius) {
+  /// Creates a soft circular island for a single node.
+  static Path _createSingleNodeIsland(AtlasNode node) {
+    final radius = AtlasNode.radius * 2.5 + regionPadding;
     return Path()
-      ..addOval(Rect.fromCircle(center: center, radius: radius));
+      ..addOval(Rect.fromCircle(center: node.position, radius: radius));
   }
 
-  /// Creates a capsule/stadium shape between two points.
-  static Path _createCapsulePath(Offset p1, Offset p2, double radius) {
+  /// Creates a smooth capsule/stadium shape between two nodes.
+  static Path _createTwoNodeCapsule(AtlasNode n1, AtlasNode n2) {
+    final p1 = n1.position;
+    final p2 = n2.position;
+    final radius = AtlasNode.radius * 2.0 + regionPadding;
+
     final dx = p2.dx - p1.dx;
     final dy = p2.dy - p1.dy;
     final length = math.sqrt(dx * dx + dy * dy);
 
     if (length < 0.001) {
-      return _createCirclePath(p1, radius);
+      return _createSingleNodeIsland(n1);
     }
 
     // Perpendicular direction
@@ -67,13 +61,13 @@ class RegionComputer {
 
     final path = Path();
 
-    // Start at p1, go around
+    // Start at p1, go around with smooth curves
     path.moveTo(p1.dx + perpX, p1.dy + perpY);
 
-    // Arc around p2
+    // Smooth arc around p2
     path.arcToPoint(
       Offset(p2.dx + perpX, p2.dy + perpY),
-      radius: Radius.circular(radius),
+      radius: Radius.circular(radius * 0.5),
       clockwise: false,
     );
     path.arcToPoint(
@@ -83,7 +77,11 @@ class RegionComputer {
     );
 
     // Line back to p1
-    path.lineTo(p1.dx - perpX, p1.dy - perpY);
+    path.arcToPoint(
+      Offset(p1.dx - perpX, p1.dy - perpY),
+      radius: Radius.circular(radius * 0.5),
+      clockwise: false,
+    );
 
     // Arc around p1
     path.arcToPoint(
@@ -96,28 +94,51 @@ class RegionComputer {
     return path;
   }
 
+  /// Creates an organic blob path for 3+ nodes.
+  static Path _createBlobPath(List<AtlasNode> nodes) {
+    // Get positions
+    final points = nodes.map((n) => n.position).toList();
+
+    // Compute convex hull as base shape
+    final hull = _convexHull(points);
+    if (hull.length < 3) {
+      // Fallback: create path around first node
+      return _createSingleNodeIsland(nodes.first);
+    }
+
+    // Expand hull with generous padding for organic feel
+    final padding = AtlasNode.radius * 2.5 + regionPadding;
+    final expanded = _expandPolygon(hull, padding);
+
+    // Create super smooth organic path
+    return _createSuperSmoothPath(expanded);
+  }
+
   /// Computes the convex hull of a set of points using Graham scan.
   static List<Offset> _convexHull(List<Offset> points) {
-    if (points.length < 3) return points;
+    if (points.length < 3) return List.from(points);
+
+    // Make a copy to avoid modifying original
+    final pts = List<Offset>.from(points);
 
     // Find the bottom-most point (or left-most if tie)
     var minIdx = 0;
-    for (var i = 1; i < points.length; i++) {
-      if (points[i].dy < points[minIdx].dy ||
-          (points[i].dy == points[minIdx].dy && points[i].dx < points[minIdx].dx)) {
+    for (var i = 1; i < pts.length; i++) {
+      if (pts[i].dy < pts[minIdx].dy ||
+          (pts[i].dy == pts[minIdx].dy && pts[i].dx < pts[minIdx].dx)) {
         minIdx = i;
       }
     }
 
     // Swap to put min point first
-    final temp = points[0];
-    points[0] = points[minIdx];
-    points[minIdx] = temp;
+    final temp = pts[0];
+    pts[0] = pts[minIdx];
+    pts[minIdx] = temp;
 
-    final pivot = points[0];
+    final pivot = pts[0];
 
     // Sort by polar angle with respect to pivot
-    final sorted = points.sublist(1)
+    final sorted = pts.sublist(1)
       ..sort((a, b) {
         final angleA = math.atan2(a.dy - pivot.dy, a.dx - pivot.dx);
         final angleB = math.atan2(b.dy - pivot.dy, b.dx - pivot.dx);
@@ -198,8 +219,9 @@ class RegionComputer {
     return avg / avgLen;
   }
 
-  /// Creates a smooth path with rounded corners.
-  static Path _createSmoothPath(List<Offset> points) {
+  /// Creates a super smooth organic path with extra-large bezier curves.
+  /// Uses cubic beziers for maximum smoothness.
+  static Path _createSuperSmoothPath(List<Offset> points) {
     if (points.length < 3) {
       return Path()..addPolygon(points, true);
     }
@@ -207,29 +229,29 @@ class RegionComputer {
     final path = Path();
     final n = points.length;
 
-    // Start from the midpoint of the first edge
-    final startMid = Offset(
-      (points[0].dx + points[1].dx) / 2,
-      (points[0].dy + points[1].dy) / 2,
-    );
-    path.moveTo(startMid.dx, startMid.dy);
+    // Use cubic beziers for organic, flowing curves
+    for (int i = 0; i < n; i++) {
+      final p0 = points[(i - 1 + n) % n];
+      final p1 = points[i];
+      final p2 = points[(i + 1) % n];
 
-    for (var i = 1; i <= n; i++) {
-      final curr = points[i % n];
-      final next = points[(i + 1) % n];
+      // Midpoints for smooth connections
+      final mid1 = Offset.lerp(p0, p1, 0.5)!;
+      final mid2 = Offset.lerp(p1, p2, 0.5)!;
 
-      // Midpoint of next edge
-      final midNext = Offset(
-        (curr.dx + next.dx) / 2,
-        (curr.dy + next.dy) / 2,
-      );
+      if (i == 0) {
+        path.moveTo(mid1.dx, mid1.dy);
+      }
 
-      // Quadratic bezier through the corner
-      path.quadraticBezierTo(
-        curr.dx,
-        curr.dy,
-        midNext.dx,
-        midNext.dy,
+      // Control points for smooth Catmull-Rom-like curve
+      final ctrl1 = Offset.lerp(mid1, p1, 0.7)!;
+      final ctrl2 = Offset.lerp(p1, mid2, 0.3)!;
+
+      // Cubic bezier through corner with smooth tangents
+      path.cubicTo(
+        ctrl1.dx, ctrl1.dy,
+        ctrl2.dx, ctrl2.dy,
+        mid2.dx, mid2.dy,
       );
     }
 

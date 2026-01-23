@@ -39,7 +39,26 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
   // New photos to be imported on save (local file paths)
   final List<String> _pendingPhotoPaths = [];
 
+  // Track original values for unsaved changes detection
+  late String _originalTitle;
+  late String _originalBody;
+  late String _originalTags;
+  late double _originalValence;
+  late double _originalArousal;
+
   bool get _isEditing => widget.entry != null;
+
+  /// Returns true if any field has been modified from its original value.
+  bool get _hasUnsavedChanges {
+    if (_titleController.text != _originalTitle) return true;
+    if (_bodyController.text != _originalBody) return true;
+    if (_tagsController.text != _originalTags) return true;
+    if (_valence != _originalValence) return true;
+    if (_arousal != _originalArousal) return true;
+    if (_pendingPhotoPaths.isNotEmpty) return true;
+    if (_photosToRemove.isNotEmpty) return true;
+    return false;
+  }
 
   @override
   void initState() {
@@ -51,6 +70,13 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     _valence = widget.entry?.mood.valence ?? 0.0;
     _arousal = widget.entry?.mood.arousal ?? 0.0;
     _existingPhotos = List.from(widget.entry?.photos ?? []);
+
+    // Store original values
+    _originalTitle = _titleController.text;
+    _originalBody = _bodyController.text;
+    _originalTags = _tagsController.text;
+    _originalValence = _valence;
+    _originalArousal = _arousal;
   }
 
   @override
@@ -61,101 +87,137 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     super.dispose();
   }
 
+  Future<bool> _onWillPop() async {
+    if (!_hasUnsavedChanges) return true;
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard changes?'),
+        content: const Text(
+          'You have unsaved changes. Are you sure you want to leave?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+
+    return result ?? false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEditing ? 'Edit Entry' : 'New Entry'),
-        actions: [
-          if (_isEditing)
-            IconButton(
-              icon: const Icon(Icons.delete_outline),
-              onPressed: _confirmDelete,
-            ),
-          TextButton(
-            onPressed: _isSaving ? null : _save,
-            child: _isSaving
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Save'),
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Mood picker
-            Text(
-              'How are you feeling?',
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            _MoodPicker(
-              valence: _valence,
-              arousal: _arousal,
-              onChanged: (v, a) {
-                setState(() {
-                  _valence = v;
-                  _arousal = a;
-                });
-              },
-            ),
-            const SizedBox(height: 24),
-
-            // Title
-            TextField(
-              controller: _titleController,
-              decoration: const InputDecoration(
-                labelText: 'Title (optional)',
-                border: OutlineInputBorder(),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final shouldPop = await _onWillPop();
+        if (shouldPop && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_isEditing ? 'Edit Entry' : 'New Entry'),
+          actions: [
+            if (_isEditing)
+              IconButton(
+                icon: const Icon(Icons.delete_outline),
+                onPressed: _confirmDelete,
               ),
-              textCapitalization: TextCapitalization.sentences,
-            ),
-            const SizedBox(height: 16),
-
-            // Body
-            TextField(
-              controller: _bodyController,
-              decoration: const InputDecoration(
-                labelText: 'What happened today?',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
-              ),
-              maxLines: 8,
-              textCapitalization: TextCapitalization.sentences,
-            ),
-            const SizedBox(height: 16),
-
-            // Tags
-            TextField(
-              controller: _tagsController,
-              decoration: const InputDecoration(
-                labelText: 'Tags (comma-separated)',
-                border: OutlineInputBorder(),
-                hintText: 'e.g., work, family, travel',
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // Photos section
-            _PhotosSection(
-              existingPhotos: _existingPhotos,
-              photosToRemove: _photosToRemove,
-              pendingPhotoPaths: _pendingPhotoPaths,
-              isImporting: _isImportingPhotos,
-              onAddPhotos: _pickPhotos,
-              onRemoveExisting: _removeExistingPhoto,
-              onRemovePending: _removePendingPhoto,
-              onViewPhoto: _viewPhoto,
+            TextButton(
+              onPressed: _isSaving ? null : _save,
+              child: _isSaving
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save'),
             ),
           ],
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Mood picker
+              Text(
+                'How are you feeling?',
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              _MoodPicker(
+                valence: _valence,
+                arousal: _arousal,
+                onChanged: (v, a) {
+                  setState(() {
+                    _valence = v;
+                    _arousal = a;
+                  });
+                },
+              ),
+              const SizedBox(height: 24),
+
+              // Title
+              TextField(
+                controller: _titleController,
+                decoration: const InputDecoration(
+                  labelText: 'Title (optional)',
+                  border: OutlineInputBorder(),
+                ),
+                textCapitalization: TextCapitalization.sentences,
+              ),
+              const SizedBox(height: 16),
+
+              // Body
+              TextField(
+                controller: _bodyController,
+                decoration: const InputDecoration(
+                  labelText: 'What happened today?',
+                  border: OutlineInputBorder(),
+                  alignLabelWithHint: true,
+                ),
+                maxLines: 8,
+                textCapitalization: TextCapitalization.sentences,
+              ),
+              const SizedBox(height: 16),
+
+              // Tags
+              TextField(
+                controller: _tagsController,
+                decoration: const InputDecoration(
+                  labelText: 'Tags (comma-separated)',
+                  border: OutlineInputBorder(),
+                  hintText: 'e.g., work, family, travel',
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // Photos section
+              _PhotosSection(
+                existingPhotos: _existingPhotos,
+                photosToRemove: _photosToRemove,
+                pendingPhotoPaths: _pendingPhotoPaths,
+                isImporting: _isImportingPhotos,
+                onAddPhotos: _pickPhotos,
+                onRemoveExisting: _removeExistingPhoto,
+                onRemovePending: _removePendingPhoto,
+                onViewPhoto: _viewPhoto,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -241,8 +303,9 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
       // Determine entry ID (existing or new)
       final entryId = widget.entry?.id ?? const Uuid().v4();
 
-      // Import pending photos
+      // Import pending photos and track errors
       final importedPhotos = <Photo>[];
+      final importErrors = <String>[];
       for (final path in _pendingPhotoPaths) {
         try {
           final photoPaths = await photoService.importPhoto(path, entryId);
@@ -254,7 +317,9 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
             height: photoPaths.height,
           ));
         } catch (e) {
-          // Log error but continue with other photos
+          // Collect error for user feedback
+          final filename = path.split('/').last;
+          importErrors.add(filename);
           debugPrint('Failed to import photo: $e');
         }
       }
@@ -313,6 +378,19 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
       ref.read(backupServiceProvider).recordChange();
 
       if (mounted) {
+        // Show error summary if any photos failed to import
+        if (importErrors.isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                importErrors.length == 1
+                    ? '1 photo failed to import'
+                    : '${importErrors.length} photos failed to import',
+              ),
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        }
         Navigator.of(context).pop();
       }
     } catch (e) {
@@ -348,14 +426,35 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     );
 
     if (confirmed == true && mounted) {
+      // Store entry data before deletion for undo
+      final deletedEntry = widget.entry!;
       final repository = ref.read(entryRepositoryProvider);
-      await repository.delete(widget.entry!.id);
+
+      // Delete the entry
+      await repository.delete(deletedEntry.id);
 
       // Record change for automatic backup
       ref.read(backupServiceProvider).recordChange();
 
       if (mounted) {
+        // Pop back to diary
         Navigator.of(context).pop();
+
+        // Show snackbar with undo option
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Entry deleted'),
+            duration: const Duration(seconds: 5),
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () async {
+                // Re-create the entry
+                await repository.create(deletedEntry);
+                ref.read(backupServiceProvider).recordChange();
+              },
+            ),
+          ),
+        );
       }
     }
   }

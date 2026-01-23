@@ -12,9 +12,15 @@ import 'spatial_index.dart';
 /// - No allocations in paint loop
 /// - Pre-computed paints
 /// - Only renders visible nodes
-/// - Beautiful, calm visual design
+/// - Beautiful, calm visual design with warm colors
+/// - Age-based node patina for personality
+/// - Light rays for warmth
 class AtlasPainter extends CustomPainter {
   final AtlasState state;
+
+  // Cache for cluster label TextPainters (keyed by label + zoom level bucket)
+  static final _labelPainterCache = <String, TextPainter>{};
+  static const _maxCacheSize = 50;
 
   // Pre-allocated paints for performance
   static final _nodeFillPaint = Paint()..style = PaintingStyle.fill;
@@ -31,6 +37,7 @@ class AtlasPainter extends CustomPainter {
   static final _regionBorderPaint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.5;
+  static final _lightRayPaint = Paint()..style = PaintingStyle.fill;
 
   AtlasPainter(this.state);
 
@@ -45,7 +52,7 @@ class AtlasPainter extends CustomPainter {
       return;
     }
 
-    // Draw subtle grid
+    // Draw subtle grid (empty - clean background)
     _drawGrid(canvas, size, viewport);
 
     // Draw regions behind nodes (only at higher zoom levels)
@@ -63,6 +70,37 @@ class AtlasPainter extends CustomPainter {
     final selected = state.selectedNode;
     if (selected != null) {
       _drawSelectedHighlight(canvas, selected, viewport);
+    }
+  }
+
+  void _drawLightRays(Canvas canvas, Size size, AtlasViewport viewport) {
+    // 3 soft warm rays from top for atmospheric warmth
+    for (int i = 0; i < 3; i++) {
+      final xBase = size.width * (0.15 + i * 0.35);
+      // Slight offset based on viewport for subtle parallax
+      final xOffset = xBase - viewport.center.dx * 0.03;
+
+      // Create path for light ray
+      final path = Path()
+        ..moveTo(xOffset - 40, -20)
+        ..lineTo(xOffset + 40, -20)
+        ..lineTo(xOffset + 180, size.height + 20)
+        ..lineTo(xOffset - 120, size.height + 20)
+        ..close();
+
+      // Warm sunlight gradient
+      _lightRayPaint.shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          const Color(0xFFFFF8E7).withValues(alpha: 0.06),
+          const Color(0xFFFFF8E7).withValues(alpha: 0.02),
+          const Color(0xFFFFF8E7).withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.4, 1.0],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+
+      canvas.drawPath(path, _lightRayPaint);
     }
   }
 
@@ -105,13 +143,18 @@ class AtlasPainter extends CustomPainter {
     canvas.scale(viewport.zoom, viewport.zoom);
     canvas.translate(-viewport.center.dx, -viewport.center.dy);
 
-    // Very subtle, elegant region fill - barely there
-    _regionFillPaint.color = const Color(0xFFF5EDE0).withValues(alpha: 0.5);
+    // Soft light pool effect - like sunlight filtering through water
+    _regionFillPaint.color = const Color(0xFFFFFFFF).withValues(alpha: 0.12);
+    _regionFillPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 25);
+    canvas.drawPath(region.path, _regionFillPaint);
+
+    // Inner brighter area
+    _regionFillPaint.color = const Color(0xFFFFFFFF).withValues(alpha: 0.08);
     _regionFillPaint.maskFilter = null;
     canvas.drawPath(region.path, _regionFillPaint);
 
-    // Delicate dashed border in sepia tone
-    _regionBorderPaint.color = const Color(0xFFCBBDA8).withValues(alpha: 0.4);
+    // Very subtle border - almost invisible
+    _regionBorderPaint.color = const Color(0xFFFFFFFF).withValues(alpha: 0.15);
     _regionBorderPaint.strokeWidth = 1.0 / viewport.zoom.clamp(0.7, 1.3);
     canvas.drawPath(region.path, _regionBorderPaint);
 
@@ -131,27 +174,61 @@ class AtlasPainter extends CustomPainter {
     final label = _getClusterLabel(region);
     if (label.isEmpty) return;
 
-    // Elegant, small italic label - like handwritten map annotations
-    final textPainter = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: TextStyle(
-          color: const Color(0xFF8B7B6B),
-          fontSize: 10 * viewport.zoom.clamp(0.9, 1.1),
-          fontWeight: FontWeight.w400,
-          letterSpacing: 0.3,
-          fontStyle: FontStyle.italic,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    );
-    textPainter.layout();
+    // Use cached TextPainter for performance
+    final textPainter = _getOrCreateLabelPainter(label, viewport.zoom);
 
-    // No background - just subtle text floating above region
     textPainter.paint(
       canvas,
       screenPos - Offset(textPainter.width / 2, textPainter.height / 2),
     );
+  }
+
+  /// Gets or creates a cached TextPainter for cluster labels.
+  TextPainter _getOrCreateLabelPainter(String label, double zoom) {
+    // Bucket zoom levels to reduce cache misses (round to 0.1 increments)
+    final zoomBucket = (zoom * 10).round() / 10;
+    final cacheKey = '$label@$zoomBucket';
+
+    if (_labelPainterCache.containsKey(cacheKey)) {
+      return _labelPainterCache[cacheKey]!;
+    }
+
+    // Evict oldest entries if cache is full
+    if (_labelPainterCache.length >= _maxCacheSize) {
+      final keysToRemove = _labelPainterCache.keys.take(10).toList();
+      for (final key in keysToRemove) {
+        _labelPainterCache[key]?.dispose();
+        _labelPainterCache.remove(key);
+      }
+    }
+
+    // Create new TextPainter with warm styling
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: TextStyle(
+          color: const Color(0xFFFFFFFF).withValues(alpha: 0.85),
+          fontSize: 11 * zoomBucket.clamp(0.9, 1.1),
+          fontWeight: FontWeight.w300,
+          letterSpacing: 1.5,
+          shadows: [
+            Shadow(
+              color: const Color(0xFF000000).withValues(alpha: 0.3),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
+            ),
+            Shadow(
+              color: const Color(0xFFFFF8E7).withValues(alpha: 0.4),
+              blurRadius: 8,
+            ),
+          ],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    _labelPainterCache[cacheKey] = textPainter;
+    return textPainter;
   }
 
   String _getClusterLabel(AtlasRegion region) {
@@ -180,12 +257,12 @@ class AtlasPainter extends CustomPainter {
     // Draw expanding circles to hint at zoom
     for (var i = 3; i >= 1; i--) {
       final opacity = 0.05 + (i * 0.03);
-      _nodeFillPaint.color = Colors.blueGrey.withValues(alpha: opacity);
+      _nodeFillPaint.color = const Color(0xFF9A8F85).withValues(alpha: opacity);
       canvas.drawCircle(center, 20.0 + (i * 15), _nodeFillPaint);
     }
 
-    // Draw zoom icon (plus in circle)
-    _nodeStrokePaint.color = Colors.blueGrey.withValues(alpha: 0.4);
+    // Draw zoom icon (plus in circle) with warm color
+    _nodeStrokePaint.color = const Color(0xFF9A8F85).withValues(alpha: 0.4);
     _nodeStrokePaint.strokeWidth = 2;
     canvas.drawCircle(center, 20, _nodeStrokePaint);
     canvas.drawLine(center - const Offset(8, 0), center + const Offset(8, 0), _nodeStrokePaint);
@@ -196,7 +273,7 @@ class AtlasPainter extends CustomPainter {
       text: TextSpan(
         text: 'Pinch to zoom in',
         style: TextStyle(
-          color: Colors.blueGrey.withValues(alpha: 0.6),
+          color: const Color(0xFF9A8F85).withValues(alpha: 0.6),
           fontSize: 15,
           fontWeight: FontWeight.w400,
           letterSpacing: 0.3,
@@ -238,23 +315,26 @@ class AtlasPainter extends CustomPainter {
     AtlasViewport viewport,
   ) {
     final screenPos = viewport.worldToScreen(node.position);
-    final radius = AtlasNode.radius * viewport.zoom;
+    final baseRadius = AtlasNode.radius * viewport.zoom;
+    final radius = baseRadius * node.sizeMultiplier;
 
-    // Subtle shadow
-    _shadowPaint.color = const Color(0xFF000000).withValues(alpha: 0.06);
-    canvas.drawCircle(
-      screenPos + Offset(1 * viewport.zoom, 1.5 * viewport.zoom),
-      radius,
-      _shadowPaint,
-    );
+    // Get mood color for cluster identification
+    final moodColor = _getMoodGlassColor(node.mood);
+    final agedMoodColor = MoodColors.applyPatina(moodColor, node.ageFactor * 0.3);
 
-    // Clean fill
-    _nodeFillPaint.color = const Color(0xFFFFFEFC);
+    // Soft colored glow - identifies the island/cluster
+    _shadowPaint.color = agedMoodColor.withValues(alpha: 0.4);
+    _shadowPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 15);
+    canvas.drawCircle(screenPos, radius * 1.4, _shadowPaint);
+
+    // Frosted glass fill with mood tint
+    final fillColor = Color.lerp(const Color(0xFFFFFFFF), agedMoodColor, 0.3)!;
+    _nodeFillPaint.color = fillColor.withValues(alpha: 0.6);
     canvas.drawCircle(screenPos, radius, _nodeFillPaint);
 
-    // Delicate unified border
-    _nodeStrokePaint.color = const Color(0xFFBBA88F);
-    _nodeStrokePaint.strokeWidth = 1.2 * viewport.zoom.clamp(0.6, 1.0);
+    // Mood-tinted border
+    _nodeStrokePaint.color = agedMoodColor.withValues(alpha: 0.5);
+    _nodeStrokePaint.strokeWidth = 1.5 * viewport.zoom.clamp(0.5, 1.0);
     canvas.drawCircle(screenPos, radius, _nodeStrokePaint);
   }
 
@@ -266,97 +346,134 @@ class AtlasPainter extends CustomPainter {
     final screenPos = viewport.worldToScreen(node.position);
     // Scale dot size slightly with zoom for smoother transition
     final radius = (3.0 + viewport.zoom * 2).clamp(3.0, 6.0);
-    final moodColor = _moodToColor(node.mood);
 
-    // Draw with slight glow effect
-    _nodeFillPaint.color = moodColor.withValues(alpha: 0.4);
-    canvas.drawCircle(screenPos, radius * 1.5, _nodeFillPaint);
+    // Get mood color for cluster identification - makes islands visible when zoomed out
+    final moodColor = _getMoodGlassColor(node.mood);
+    final agedMoodColor = MoodColors.applyPatina(moodColor, node.ageFactor * 0.3);
 
-    _nodeFillPaint.color = moodColor;
+    // Soft colored glow - like colored stars showing island positions
+    _nodeFillPaint.color = agedMoodColor.withValues(alpha: 0.4);
+    canvas.drawCircle(screenPos, radius * 2.0, _nodeFillPaint);
+
+    // Brighter colored center
+    _nodeFillPaint.color = agedMoodColor.withValues(alpha: 0.8);
     canvas.drawCircle(screenPos, radius, _nodeFillPaint);
   }
 
   void _drawGrid(Canvas canvas, Size size, AtlasViewport viewport) {
     // No grid at all - clean, minimal background
-    // The warm parchment gradient provides enough visual texture
+    // The multi-layer parallax background provides visual texture
   }
 
   void _drawNode(Canvas canvas, AtlasNode node, AtlasViewport viewport) {
     final screenPos = viewport.worldToScreen(node.position);
-    final radius = AtlasNode.radius * viewport.zoom;
+    final baseRadius = AtlasNode.radius * viewport.zoom;
+    // Apply size multiplier for content-based variation
+    final radius = baseRadius * node.sizeMultiplier;
 
     // Skip if too small to see
     if (radius < 2) return;
 
-    // Elegant, minimal design - no glowing blobs
+    // Get mood color and apply age patina
+    final baseMoodColor = _getMoodGlassColor(node.mood);
+    final moodColor = MoodColors.applyPatina(baseMoodColor, node.ageFactor);
 
-    // Subtle drop shadow only
-    _shadowPaint.color = const Color(0xFF000000).withValues(alpha: 0.08);
-    _shadowPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    // Age affects overall warmth and softness
+    final ageFactor = node.ageFactor;
+    final warmthBoost = ageFactor * 0.15; // Older = warmer glow
+
+    // === GLASSMORPHISM DESIGN ===
+    // Memories floating in dreamy water with age-based warmth
+
+    // 1. Outer glow - warmer for older memories
+    final glowColor = Color.lerp(
+      const Color(0xFFFFFFFF),
+      const Color(0xFFFFF8E7), // Warm white
+      warmthBoost,
+    )!;
+    _shadowPaint.color = glowColor.withValues(alpha: 0.3);
+    _shadowPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 25);
+    canvas.drawCircle(screenPos, radius * 1.4, _shadowPaint);
+
+    // 2. Subtle mood-tinted ambient glow
+    _shadowPaint.color = moodColor.withValues(alpha: 0.2);
+    _shadowPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 18);
+    canvas.drawCircle(screenPos, radius * 1.2, _shadowPaint);
+
+    // 3. Soft drop shadow for depth
+    _shadowPaint.color = const Color(0xFF4A90A4).withValues(alpha: 0.15);
+    _shadowPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
     canvas.drawCircle(
-      screenPos + Offset(1.5 * viewport.zoom, 2 * viewport.zoom),
+      screenPos + Offset(2 * viewport.zoom, 3 * viewport.zoom),
       radius,
       _shadowPaint,
     );
-    _shadowPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
 
-    // Clean white/cream fill
-    _nodeFillPaint.color = const Color(0xFFFFFEFC);
+    // 4. Frosted glass fill - slightly warmer for older memories
+    final fillWhite = Color.lerp(
+      const Color(0xFFFFFFFF),
+      const Color(0xFFFAF6F0), // Antique white
+      ageFactor * 0.4,
+    )!;
+    _nodeFillPaint.color = fillWhite.withValues(alpha: 0.55);
     canvas.drawCircle(screenPos, radius, _nodeFillPaint);
 
-    // Delicate sepia border - same for all nodes, elegant and unified
-    _nodeStrokePaint.color = const Color(0xFFBBA88F);
-    _nodeStrokePaint.strokeWidth = 1.5 * viewport.zoom.clamp(0.7, 1.0);
+    // 5. Inner highlight for glass depth (top-left)
+    _nodeFillPaint.color = const Color(0xFFFFFFFF).withValues(alpha: 0.4);
+    canvas.drawCircle(
+      screenPos - Offset(radius * 0.3, radius * 0.3),
+      radius * 0.4,
+      _nodeFillPaint,
+    );
+
+    // 6. Mood gradient at center - age patina applied
+    _nodeFillPaint.color = moodColor.withValues(alpha: 0.4);
+    canvas.drawCircle(screenPos, radius * 0.5, _nodeFillPaint);
+
+    // 7. Delicate glass border - warmer for older memories
+    final borderColor = Color.lerp(
+      const Color(0xFFFFFFFF),
+      const Color(0xFFFFF8E7),
+      warmthBoost,
+    )!;
+    _nodeStrokePaint.color = borderColor.withValues(alpha: 0.6);
+    _nodeStrokePaint.strokeWidth = 1.5 * viewport.zoom.clamp(0.7, 1.1);
     canvas.drawCircle(screenPos, radius, _nodeStrokePaint);
 
-    // Small mood indicator dot at bottom
-    if (radius > 8) {
-      final dotRadius = 4.0 * viewport.zoom.clamp(0.5, 1.0);
-      final dotPos = screenPos + Offset(0, radius - dotRadius - 2);
-      final moodColor = _getMoodIndicatorColor(node.mood);
-      _nodeFillPaint.color = moodColor;
-      canvas.drawCircle(dotPos, dotRadius, _nodeFillPaint);
+    // 8. Tiny sparkle dot (like light reflection on glass)
+    if (radius > 10) {
+      _nodeFillPaint.color = const Color(0xFFFFFFFF).withValues(alpha: 0.9);
+      canvas.drawCircle(
+        screenPos - Offset(radius * 0.4, radius * 0.45),
+        radius * 0.12,
+        _nodeFillPaint,
+      );
     }
 
-    // Draw emoji in center (only for non-photo nodes)
-    if (viewport.zoom > 0.4 && !node.hasPhotos) {
-      _drawNodeSymbol(canvas, screenPos, radius, node);
+    // 9. Photo indicator - subtle polaroid hint for nodes with photos
+    if (node.hasPhotos && radius > 8) {
+      _nodeFillPaint.color = const Color(0xFFE07A5F).withValues(alpha: 0.6);
+      canvas.drawCircle(
+        screenPos + Offset(radius * 0.6, -radius * 0.6),
+        radius * 0.2,
+        _nodeFillPaint,
+      );
     }
   }
 
-  /// Gets a subtle, muted mood indicator color.
-  Color _getMoodIndicatorColor(Mood mood) {
-    // Muted, elegant colors - not saturated primaries
-    if (mood.valence >= 0.2) {
-      return const Color(0xFFD4B896); // Warm sand
-    } else if (mood.valence <= -0.2) {
-      return const Color(0xFFA8B5BE); // Cool gray-blue
+  /// Gets a soft, dreamy mood color for glass effect.
+  /// Uses warm palette colors.
+  Color _getMoodGlassColor(Mood mood) {
+    // Soft, dreamy colors with warm tones
+    if (mood.valence >= 0.3) {
+      return const Color(0xFFE07A5F); // Terra cotta - joy
+    } else if (mood.valence >= 0) {
+      return const Color(0xFF81B29A); // Sage - calm positive
+    } else if (mood.valence >= -0.3) {
+      return const Color(0xFFD4A574); // Gold - neutral/thoughtful
+    } else {
+      return const Color(0xFFB8A9C9); // Dusty lavender - melancholy
     }
-    return const Color(0xFFC4BFB6); // Neutral warm gray
-  }
-
-  void _drawNodeSymbol(
-    Canvas canvas,
-    Offset center,
-    double radius,
-    AtlasNode node,
-  ) {
-    // Draw emoji based on mood
-    final emoji = _moodToEmoji(node.mood);
-    final fontSize = radius * 1.2;
-
-    final textPainter = TextPainter(
-      text: TextSpan(
-        text: emoji,
-        style: TextStyle(fontSize: fontSize),
-      ),
-      textDirection: TextDirection.ltr,
-    );
-    textPainter.layout();
-    textPainter.paint(
-      canvas,
-      center - Offset(textPainter.width / 2, textPainter.height / 2),
-    );
   }
 
   void _drawSelectedHighlight(
@@ -365,29 +482,20 @@ class AtlasPainter extends CustomPainter {
     AtlasViewport viewport,
   ) {
     final screenPos = viewport.worldToScreen(node.position);
-    final radius = AtlasNode.radius * viewport.zoom;
-    final moodColor = _moodToColor(node.mood);
+    final baseRadius = AtlasNode.radius * viewport.zoom;
+    final radius = baseRadius * node.sizeMultiplier;
 
-    // Outer glow ring
-    _selectedPaint.color = moodColor.withValues(alpha: 0.4);
-    _selectedPaint.strokeWidth = 6.0 * viewport.zoom.clamp(0.5, 1.2);
-    canvas.drawCircle(screenPos, radius + 8 * viewport.zoom, _selectedPaint);
+    // Bright outer glow - warm white like the memory is "activated"
+    _selectedPaint.color = const Color(0xFFFFF8E7).withValues(alpha: 0.6);
+    _selectedPaint.strokeWidth = 4.0 * viewport.zoom.clamp(0.5, 1.2);
+    _selectedPaint.maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+    canvas.drawCircle(screenPos, radius + 6 * viewport.zoom, _selectedPaint);
 
-    // Inner bright ring
-    _selectedPaint.color = Colors.white.withValues(alpha: 0.9);
-    _selectedPaint.strokeWidth = 2.5 * viewport.zoom.clamp(0.5, 1.2);
-    canvas.drawCircle(screenPos, radius + 4 * viewport.zoom, _selectedPaint);
-  }
-
-  Color _moodToColor(Mood mood) {
-    return MoodColors.forMood(mood.valence, mood.arousal);
-  }
-
-  String _moodToEmoji(Mood mood) {
-    if (mood.valence >= 0 && mood.arousal >= 0) return '😊';
-    if (mood.valence >= 0 && mood.arousal < 0) return '😌';
-    if (mood.valence < 0 && mood.arousal >= 0) return '😤';
-    return '😔';
+    // Crisp inner ring
+    _selectedPaint.color = const Color(0xFFFFFFFF).withValues(alpha: 0.9);
+    _selectedPaint.strokeWidth = 2.0 * viewport.zoom.clamp(0.5, 1.2);
+    _selectedPaint.maskFilter = null;
+    canvas.drawCircle(screenPos, radius + 2 * viewport.zoom, _selectedPaint);
   }
 
   @override
@@ -409,7 +517,7 @@ class NodePreviewPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2 - 4;
 
-    // Mood color using the palette system
+    // Mood color using the warm palette system
     final moodColor = MoodColors.forMood(mood.valence, mood.arousal);
     final haloColor = MoodColors.haloForMood(mood.valence, mood.arousal);
 
@@ -470,14 +578,14 @@ class NodePreviewPainter extends CustomPainter {
       center - Offset(textPainter.width / 2, textPainter.height / 2),
     );
 
-    // Photo indicator
+    // Photo indicator with warm color
     if (hasPhotos) {
       final badgeRadius = radius * 0.22;
       final badgeCenter = center + Offset(radius * 0.65, -radius * 0.65);
 
-      // Badge background
+      // Badge background (terra cotta)
       final badgePaint = Paint()
-        ..color = const Color(0xFF5C9CE5)
+        ..color = const Color(0xFFE07A5F)
         ..style = PaintingStyle.fill;
       canvas.drawCircle(badgeCenter, badgeRadius, badgePaint);
 

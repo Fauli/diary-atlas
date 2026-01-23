@@ -134,6 +134,8 @@ class AtlasNode {
   final String? clusterId;
   final SymbolType symbolType;
   final String? glyphId;
+  final DateTime createdAt;
+  final int? bodyLength;
 
   const AtlasNode({
     required this.entryId,
@@ -145,6 +147,8 @@ class AtlasNode {
     this.clusterId,
     required this.symbolType,
     this.glyphId,
+    required this.createdAt,
+    this.bodyLength,
   });
 
   /// Creates an AtlasNode from an Entry.
@@ -165,6 +169,8 @@ class AtlasNode {
       clusterId: pos?.clusterId,
       symbolType: entry.symbol.type,
       glyphId: entry.symbol.glyphId,
+      createdAt: entry.createdAt,
+      bodyLength: entry.body?.length,
     );
   }
 
@@ -176,6 +182,41 @@ class AtlasNode {
     final distance = (worldPosition - position).distance;
     return distance <= radius;
   }
+
+  /// Age factor for visual patina (0 = new, 1 = 1 year old).
+  double get ageFactor {
+    final ageInDays = DateTime.now().difference(createdAt).inDays;
+    return (ageInDays / 365).clamp(0.0, 1.0);
+  }
+
+  /// Size multiplier based on content (longer entries = slightly larger).
+  double get sizeMultiplier {
+    if (hasPhotos) return 1.15;
+    if (bodyLength != null && bodyLength! > 500) return 1.1;
+    if (bodyLength != null && bodyLength! > 200) return 1.05;
+    return 1.0;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AtlasNode &&
+          runtimeType == other.runtimeType &&
+          entryId == other.entryId &&
+          position == other.position &&
+          mood == other.mood &&
+          title == other.title &&
+          hasPhotos == other.hasPhotos &&
+          thumbPath == other.thumbPath &&
+          clusterId == other.clusterId &&
+          symbolType == other.symbolType &&
+          glyphId == other.glyphId &&
+          createdAt == other.createdAt &&
+          bodyLength == other.bodyLength;
+
+  @override
+  int get hashCode => Object.hash(
+      entryId, position, mood, title, hasPhotos, thumbPath, clusterId, symbolType, glyphId, createdAt, bodyLength);
 }
 
 /// Complete atlas state including nodes and viewport.
@@ -316,6 +357,53 @@ class AtlasState {
       needsRebuild: needsRebuild ?? this.needsRebuild,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! AtlasState) return false;
+    if (runtimeType != other.runtimeType) return false;
+
+    // Compare primitive fields first (fast)
+    if (isLoading != other.isLoading ||
+        needsRebuild != other.needsRebuild ||
+        selectedNodeId != other.selectedNodeId ||
+        hoveredNodeId != other.hoveredNodeId ||
+        viewport != other.viewport) {
+      return false;
+    }
+
+    // Compare list lengths first
+    if (nodes.length != other.nodes.length ||
+        clusters.length != other.clusters.length) {
+      return false;
+    }
+
+    // Compare lists (avoid if identical references)
+    if (!identical(nodes, other.nodes)) {
+      for (int i = 0; i < nodes.length; i++) {
+        if (nodes[i] != other.nodes[i]) return false;
+      }
+    }
+
+    if (!identical(clusters, other.clusters)) {
+      for (int i = 0; i < clusters.length; i++) {
+        if (clusters[i] != other.clusters[i]) return false;
+      }
+    }
+
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+      isLoading,
+      needsRebuild,
+      selectedNodeId,
+      hoveredNodeId,
+      viewport,
+      nodes.length,
+      clusters.length);
 
   /// Clears selection.
   AtlasState clearSelection() {

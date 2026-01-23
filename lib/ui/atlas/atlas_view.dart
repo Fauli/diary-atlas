@@ -12,6 +12,7 @@ import '../diary/diary_screen.dart'
         entryRepositoryProvider,
         clusterRepositoryProvider,
         placementServiceProvider;
+import 'atlas_background.dart';
 import 'entry_drawer.dart';
 
 /// Provider for atlas state.
@@ -250,6 +251,11 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
   Widget build(BuildContext context) {
     final state = ref.watch(atlasStateProvider);
 
+    // Show poetic empty state when no entries
+    if (state.nodes.isEmpty && !state.isLoading) {
+      return const AtlasEmptyState();
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         // Initialize/resize on layout
@@ -265,36 +271,35 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
           onScaleEnd: _onScaleEnd,
           onTapUp: _onTapUp,
           onLongPressStart: _onLongPressStart,
-          child: Container(
-            decoration: const BoxDecoration(
-              image: DecorationImage(
-                image: AssetImage('assets/dreamy-water-background.png'),
-                fit: BoxFit.cover,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // Multi-layer parallax background
+              Positioned.fill(
+                child: AtlasBackground(viewport: state.viewport),
               ),
-            ),
-            child: Stack(
-              children: [
-                // Base canvas with grid, regions, and emoji nodes
-                CustomPaint(
-                  painter: AtlasPainter(state),
-                  size: Size(constraints.maxWidth, constraints.maxHeight),
-                ),
-                // Overlay photo thumbnails for nodes with photos
-                ..._buildPhotoOverlays(state),
-                // Rebuild prompt banner
-                if (state.needsRebuild)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: _RebuildBanner(
-                      onRebuild: () {
-                        ref.read(atlasStateProvider.notifier).rebuildAtlas();
-                      },
-                    ),
+              // Base canvas with regions and nodes
+              CustomPaint(
+                painter: AtlasPainter(state),
+                size: Size(constraints.maxWidth, constraints.maxHeight),
+              ),
+              // Semantic labels for accessible node navigation
+              ..._buildSemanticOverlays(state),
+              // Overlay photo thumbnails for nodes with photos
+              ..._buildPhotoOverlays(state),
+              // Rebuild prompt banner
+              if (state.needsRebuild)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: _RebuildBanner(
+                    onRebuild: () {
+                      ref.read(atlasStateProvider.notifier).rebuildAtlas();
+                    },
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         );
       },
@@ -366,6 +371,85 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
     }
   }
 
+  /// Builds semantic overlays for accessible node navigation.
+  /// Screen readers can use these to navigate atlas nodes.
+  List<Widget> _buildSemanticOverlays(AtlasState state) {
+    final viewport = state.viewport;
+    final lod = state.lodLevel;
+
+    // Only provide semantics at visible zoom levels
+    if (lod == LODLevel.hidden) {
+      return [];
+    }
+
+    return state.visibleNodes.map((node) {
+      final screenPos = viewport.worldToScreen(node.position);
+      final radius = AtlasNode.radius * viewport.zoom;
+      final hitSize = (radius * 2).clamp(44.0, 96.0); // Minimum 44px for accessibility
+
+      // Build accessible label
+      final label = _buildNodeAccessibilityLabel(node);
+
+      return Positioned(
+        left: screenPos.dx - hitSize / 2,
+        top: screenPos.dy - hitSize / 2,
+        child: Semantics(
+          label: label,
+          button: true,
+          onTap: () {
+            ref.read(atlasStateProvider.notifier).selectNode(node.entryId);
+            _showEntryDrawer(context, node.entryId);
+          },
+          child: ExcludeSemantics(
+            child: SizedBox(
+              width: hitSize,
+              height: hitSize,
+            ),
+          ),
+        ),
+      );
+    }).toList();
+  }
+
+  /// Builds an accessibility label for a node.
+  String _buildNodeAccessibilityLabel(AtlasNode node) {
+    final parts = <String>[];
+
+    // Title or default
+    if (node.title != null && node.title!.isNotEmpty) {
+      parts.add(node.title!);
+    } else {
+      parts.add('Memory entry');
+    }
+
+    // Mood description
+    final moodLabel = _getMoodLabel(node.mood);
+    parts.add(moodLabel);
+
+    // Photo indicator
+    if (node.hasPhotos) {
+      parts.add('has photos');
+    }
+
+    return parts.join(', ');
+  }
+
+  /// Gets a human-readable mood label.
+  String _getMoodLabel(Mood mood) {
+    if (mood.valence >= 0.3 && mood.arousal >= 0.3) return 'excited';
+    if (mood.valence >= 0.3 && mood.arousal >= 0) return 'happy';
+    if (mood.valence >= 0.3) return 'calm';
+    if (mood.valence >= 0 && mood.arousal >= 0.3) return 'alert';
+    if (mood.valence >= 0 && mood.arousal >= -0.3) return 'neutral';
+    if (mood.valence >= 0) return 'relaxed';
+    if (mood.valence >= -0.3 && mood.arousal >= 0.3) return 'tense';
+    if (mood.valence >= -0.3 && mood.arousal >= 0) return 'uneasy';
+    if (mood.valence >= -0.3) return 'tired';
+    if (mood.arousal >= 0.3) return 'anxious';
+    if (mood.arousal >= 0) return 'frustrated';
+    return 'sad';
+  }
+
   /// Builds positioned photo thumbnail widgets for nodes with photos.
   List<Widget> _buildPhotoOverlays(AtlasState state) {
     final viewport = state.viewport;
@@ -387,7 +471,8 @@ class _AtlasInteractiveViewState extends ConsumerState<AtlasInteractiveView>
 
     return photoNodes.map((node) {
       final screenPos = viewport.worldToScreen(node.position);
-      final radius = AtlasNode.radius * viewport.zoom;
+      final baseRadius = AtlasNode.radius * viewport.zoom;
+      final radius = baseRadius * node.sizeMultiplier;
 
       return Positioned(
         left: screenPos.dx - radius,
@@ -638,10 +723,11 @@ class _PhotoNodeOverlay extends StatelessWidget {
   }
 
   Color _moodToColor(Mood mood) {
-    // Map valence to hue (red = negative, green = positive)
-    final hue = (mood.valence + 1) * 60;
-    final saturation = 0.5 + (mood.arousal + 1) * 0.25;
-    return HSLColor.fromAHSL(1, hue, saturation, 0.5).toColor();
+    // Warm palette colors
+    if (mood.valence >= 0.3) return const Color(0xFFE07A5F); // Terra cotta
+    if (mood.valence >= 0) return const Color(0xFF81B29A); // Sage
+    if (mood.valence >= -0.3) return const Color(0xFFD4A574); // Gold
+    return const Color(0xFFB8A9C9); // Lavender
   }
 
   String _moodToEmoji(Mood mood) {

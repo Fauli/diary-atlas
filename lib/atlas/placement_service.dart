@@ -172,4 +172,92 @@ class PlacementService {
     final entries = await _entryRepository.getAll();
     return entries.length;
   }
+
+  /// Manually moves an entry to a specific cluster.
+  ///
+  /// This sets the manual override flag to prevent AI from reassigning.
+  /// Use [clusterId] of null to create a new cluster for this entry.
+  Future<Entry> moveEntryToCluster(Entry entry, String? targetClusterId) async {
+    // Remove from current cluster
+    final currentCluster = await _clusterRepository.findClusterForEntry(entry.id);
+    if (currentCluster != null) {
+      await _clusterRepository.removeMember(currentCluster.id, entry.id);
+
+      // Clean up empty cluster
+      if (currentCluster.memberIds.length <= 1) {
+        await _clusterRepository.delete(currentCluster.id);
+      }
+    }
+
+    Cluster targetCluster;
+    double x, y;
+
+    if (targetClusterId != null) {
+      // Move to existing cluster
+      final existing = await _clusterRepository.getById(targetClusterId);
+      if (existing == null) {
+        throw ArgumentError('Cluster $targetClusterId not found');
+      }
+      targetCluster = existing.addMember(entry.id);
+
+      // Position near the cluster centroid
+      final allEntries = await _entryRepository.getAll();
+      final existingClusters = await _clusterRepository.getAll();
+      final position = LayoutService.placeNewEntry(
+        entry: entry,
+        cluster: targetCluster,
+        existingEntries: allEntries,
+        existingClusters: existingClusters,
+      );
+      x = position.x;
+      y = position.y;
+    } else {
+      // Create a new single-entry cluster
+      final allEntries = await _entryRepository.getAll();
+      final existingClusters = await _clusterRepository.getAll();
+
+      targetCluster = ClusteringService.createNewCluster(
+        entry: entry,
+        existingClusters: existingClusters,
+      );
+
+      // Position the new cluster away from existing ones
+      final position = LayoutService.placeNewEntry(
+        entry: entry,
+        cluster: targetCluster,
+        existingEntries: allEntries,
+        existingClusters: existingClusters,
+      );
+      x = position.x;
+      y = position.y;
+
+      targetCluster = targetCluster.updateCentroid(x, y);
+    }
+
+    // Save cluster
+    await _clusterRepository.upsert(targetCluster);
+
+    // Update entry position and mark as manual override
+    await _entryRepository.updateAtlasPosition(
+      entry.id,
+      x: x,
+      y: y,
+      clusterId: targetCluster.id,
+    );
+    await _entryRepository.setManualClusterOverride(entry.id, true);
+
+    return entry.copyWith(
+      atlasPosition: AtlasPosition(
+        x: x,
+        y: y,
+        clusterId: targetCluster.id,
+      ),
+      manualClusterOverride: true,
+    );
+  }
+
+  /// Gets all clusters for manual move UI.
+  Future<List<Cluster>> getAllClusters() async {
+    return _clusterRepository.getAll();
+  }
 }

@@ -633,80 +633,302 @@ class _GroupingInfo extends StatelessWidget {
 }
 
 /// Dialog for manually moving an entry to a different cluster.
-class _MoveToClusterDialog extends ConsumerWidget {
+class _MoveToClusterDialog extends ConsumerStatefulWidget {
   final Entry entry;
 
   const _MoveToClusterDialog({required this.entry});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_MoveToClusterDialog> createState() =>
+      _MoveToClusterDialogState();
+}
+
+class _MoveToClusterDialogState extends ConsumerState<_MoveToClusterDialog> {
+  List<_ClusterOption>? _clusters;
+  bool _isLoading = true;
+  bool _isMoving = false;
+  String? _selectedClusterId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadClusters();
+  }
+
+  Future<void> _loadClusters() async {
+    final placementService = ref.read(placementServiceProvider);
+    final clusters = await placementService.getAllClusters();
+
+    // Build cluster options with member counts
+    final entryRepo = ref.read(entryRepositoryProvider);
+    final allEntries = await entryRepo.getAll();
+
+    final options = clusters.map((c) {
+      final memberCount = allEntries
+          .where((e) => e.atlasPosition?.clusterId == c.id)
+          .length;
+      return _ClusterOption(
+        id: c.id,
+        label: c.label ?? 'Unnamed',
+        memberCount: memberCount,
+        isCurrent: c.id == widget.entry.atlasPosition?.clusterId,
+      );
+    }).toList();
+
+    // Sort: current first, then by member count
+    options.sort((a, b) {
+      if (a.isCurrent) return -1;
+      if (b.isCurrent) return 1;
+      return b.memberCount.compareTo(a.memberCount);
+    });
+
+    if (mounted) {
+      setState(() {
+        _clusters = options;
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _moveToCluster(String? clusterId) async {
+    setState(() => _isMoving = true);
+
+    try {
+      final placementService = ref.read(placementServiceProvider);
+      await placementService.moveEntryToCluster(widget.entry, clusterId);
+
+      if (mounted) {
+        Navigator.pop(context);
+        Navigator.pop(context); // Also close entry drawer
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              clusterId == null
+                  ? 'Entry moved to a new cluster'
+                  : 'Entry moved successfully',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isMoving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to move entry: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     return AlertDialog(
       title: const Text('Move to Cluster'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Moving this entry manually will prevent AI from automatically '
-            'reassigning it.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Moving this entry manually will prevent AI from automatically '
+              'reassigning it.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          // In a full implementation, we would list available clusters
-          // For now, show a placeholder
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.info_outline,
-                  color: theme.colorScheme.outline,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Cluster management coming soon. For now, entries are '
-                    'automatically grouped based on mood and themes.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            if (_isLoading)
+              const Center(child: CircularProgressIndicator())
+            else if (_clusters == null || _clusters!.isEmpty)
+              _buildNoClusterState(theme)
+            else
+              _buildClusterList(theme),
+          ],
+        ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: _isMoving ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        if (entry.manualClusterOverride)
+        if (widget.entry.manualClusterOverride)
           TextButton(
-            onPressed: () async {
-              final repository = ref.read(entryRepositoryProvider);
-              await repository.setManualClusterOverride(entry.id, false);
-              if (context.mounted) {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('AI will now manage this entry\'s grouping'),
-                  ),
-                );
-              }
-            },
+            onPressed: _isMoving
+                ? null
+                : () async {
+                    final repository = ref.read(entryRepositoryProvider);
+                    await repository.setManualClusterOverride(
+                        widget.entry.id, false);
+                    if (context.mounted) {
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content:
+                              Text('AI will now manage this entry\'s grouping'),
+                        ),
+                      );
+                    }
+                  },
             child: const Text('Let AI Decide'),
           ),
       ],
+    );
+  }
+
+  Widget _buildNoClusterState(ThemeData theme) {
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.info_outline, color: theme.colorScheme.outline),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'No other clusters available yet. Create more entries '
+                  'to form clusters.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _isMoving ? null : () => _moveToCluster(null),
+          icon: const Icon(Icons.add),
+          label: const Text('Create New Cluster'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildClusterList(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 250),
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: _clusters!.length,
+            itemBuilder: (context, index) {
+              final cluster = _clusters![index];
+              return _ClusterTile(
+                cluster: cluster,
+                isSelected: _selectedClusterId == cluster.id,
+                isMoving: _isMoving,
+                onTap: () {
+                  if (cluster.isCurrent) return;
+                  setState(() => _selectedClusterId = cluster.id);
+                },
+                onMove: () => _moveToCluster(cluster.id),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Divider(),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _isMoving ? null : () => _moveToCluster(null),
+          icon: const Icon(Icons.add),
+          label: const Text('Create New Cluster'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ClusterOption {
+  final String id;
+  final String label;
+  final int memberCount;
+  final bool isCurrent;
+
+  _ClusterOption({
+    required this.id,
+    required this.label,
+    required this.memberCount,
+    required this.isCurrent,
+  });
+}
+
+class _ClusterTile extends StatelessWidget {
+  final _ClusterOption cluster;
+  final bool isSelected;
+  final bool isMoving;
+  final VoidCallback onTap;
+  final VoidCallback onMove;
+
+  const _ClusterTile({
+    required this.cluster,
+    required this.isSelected,
+    required this.isMoving,
+    required this.onTap,
+    required this.onMove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: cluster.isCurrent
+              ? theme.colorScheme.primaryContainer
+              : theme.colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Center(
+          child: Text(
+            '${cluster.memberCount}',
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: cluster.isCurrent
+                  ? theme.colorScheme.onPrimaryContainer
+                  : theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+      title: Text(cluster.label),
+      subtitle: Text(
+        cluster.isCurrent ? 'Current cluster' : '${cluster.memberCount} entries',
+        style: TextStyle(
+          color: cluster.isCurrent
+              ? theme.colorScheme.primary
+              : theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+      trailing: cluster.isCurrent
+          ? Icon(Icons.check_circle, color: theme.colorScheme.primary)
+          : isSelected
+              ? FilledButton(
+                  onPressed: isMoving ? null : onMove,
+                  child: isMoving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Move'),
+                )
+              : null,
+      onTap: cluster.isCurrent ? null : onTap,
     );
   }
 }
