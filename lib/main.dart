@@ -6,6 +6,7 @@ import 'backup/backup_service.dart';
 import 'data/db.dart';
 import 'data/repositories/entry_repository.dart';
 import 'domain/entry.dart';
+import 'notifications/notification_service.dart';
 import 'ui/diary/entry_editor_screen.dart';
 import 'ui/diary/timeline_screen.dart';
 import 'ui/theme/app_theme.dart';
@@ -39,6 +40,9 @@ void main() async {
 
   // Initial widget update
   widgetService.updateWidget();
+
+  // Initialize notifications
+  await NotificationService().initialize();
 
   runApp(
     ProviderScope(

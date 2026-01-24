@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
@@ -13,6 +14,7 @@ import '../../backup/importer.dart';
 import '../../backup/integrity.dart' show BackupManifest;
 import '../../backup/saf_service.dart';
 import '../../main.dart' show backupServiceProvider, databaseProvider;
+import '../../notifications/notification_service.dart';
 import '../diary/diary_screen.dart' show placementServiceProvider;
 import '../export/poster_export_screen.dart';
 
@@ -46,6 +48,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // Live backup settings
   LiveBackupConfig? _liveBackupConfig;
 
+  // Reminder settings
+  final _notificationService = NotificationService();
+  ReminderConfig? _reminderConfig;
+  bool _isLoadingReminder = true;
+
   @override
   void initState() {
     super.initState();
@@ -53,6 +60,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _loadAiSettings();
     _loadApiKeyStatus();
     _loadLiveBackupConfig();
+    _loadReminderConfig();
   }
 
   Future<void> _loadApiKeyStatus() async {
@@ -95,6 +103,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       setState(() {
         _liveBackupConfig = config;
         _isLoadingLiveBackup = false;
+      });
+    }
+  }
+
+  Future<void> _loadReminderConfig() async {
+    final config = await _notificationService.getReminderConfig();
+    if (mounted) {
+      setState(() {
+        _reminderConfig = config;
+        _isLoadingReminder = false;
       });
     }
   }
@@ -224,6 +242,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               subtitle: const Text('Tap to select a different folder'),
               trailing: const Icon(Icons.folder_outlined),
               onTap: _configureLiveBackup,
+            ),
+          const Divider(),
+
+          // Reminders section
+          _SectionHeader(title: 'Reminders'),
+          SwitchListTile(
+            secondary: const Icon(Icons.notifications_outlined),
+            title: const Text('Daily Reminder'),
+            subtitle: _isLoadingReminder
+                ? const Text('Loading...')
+                : Text(_reminderConfig?.enabled == true
+                    ? 'Reminder at ${_reminderConfig!.formattedTime}'
+                    : 'Get reminded to write in your diary'),
+            value: _reminderConfig?.enabled ?? false,
+            onChanged: _isLoadingReminder
+                ? null
+                : (value) async {
+                    if (value) {
+                      await _enableReminder();
+                    } else {
+                      await _disableReminder();
+                    }
+                  },
+          ),
+          if (_reminderConfig?.enabled == true)
+            ListTile(
+              leading: const SizedBox(width: 24),
+              title: const Text('Reminder Time'),
+              subtitle: Text(_reminderConfig!.formattedTime),
+              trailing: const Icon(Icons.access_time),
+              onTap: _changeReminderTime,
             ),
           const Divider(),
 
@@ -735,6 +784,85 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Live backup disabled')),
+        );
+      }
+    }
+  }
+
+  Future<void> _enableReminder() async {
+    // Request notification permissions
+    final granted = await _notificationService.requestPermissions();
+    if (!granted) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please enable notifications in system settings'),
+          ),
+        );
+      }
+      return;
+    }
+
+    // Show time picker
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: _reminderConfig?.hour ?? 19,
+        minute: _reminderConfig?.minute ?? 0,
+      ),
+      helpText: 'When should we remind you?',
+    );
+
+    if (time != null && mounted) {
+      try {
+        await _notificationService.scheduleDailyReminder(time.hour, time.minute);
+      } catch (e) {
+        debugPrint('Error scheduling reminder: $e');
+      }
+
+      // Always reload config - the enabled state is saved first in scheduleDailyReminder
+      await _loadReminderConfig();
+
+      if (context.mounted && _reminderConfig?.enabled == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Daily reminder set for ${_reminderConfig!.formattedTime}'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _disableReminder() async {
+    await _notificationService.cancelDailyReminder();
+    await _loadReminderConfig();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Daily reminder disabled')),
+      );
+    }
+  }
+
+  Future<void> _changeReminderTime() async {
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: _reminderConfig?.hour ?? 19,
+        minute: _reminderConfig?.minute ?? 0,
+      ),
+      helpText: 'When should we remind you?',
+    );
+
+    if (time != null && mounted) {
+      await _notificationService.scheduleDailyReminder(time.hour, time.minute);
+      await _loadReminderConfig();
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Reminder changed to ${_reminderConfig!.formattedTime}'),
+          ),
         );
       }
     }
