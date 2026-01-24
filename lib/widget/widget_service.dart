@@ -45,8 +45,8 @@ class WidgetService {
         final random = Random(hourSeed);
         final randomEntry = entries[random.nextInt(entries.length)];
 
-        // Prepare all entries for potential future use
-        final widgetEntries = entries.take(10).map((e) => _entryToWidgetData(e)).toList();
+        // Store all entries for widget to pick from (up to 50 for variety)
+        final widgetEntries = entries.take(50).map((e) => _entryToWidgetData(e)).toList();
 
         await HomeWidget.saveWidgetData<String>('entries', jsonEncode(widgetEntries));
         await HomeWidget.saveWidgetData<String>('hasEntries', 'true');

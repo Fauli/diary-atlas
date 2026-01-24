@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
@@ -12,9 +13,48 @@ import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.memoryatlas.diary_atlas/saf"
+    private val DEEP_LINK_CHANNEL = "com.memoryatlas.diary_atlas/deeplink"
+
+    private var deepLinkEventSink: EventChannel.EventSink? = null
+    private var initialDeepLink: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Send deep link to Flutter when app is already running
+        intent.data?.toString()?.let { uri ->
+            if (uri.startsWith("memoryatlas://")) {
+                deepLinkEventSink?.success(uri)
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Check for initial deep link
+        intent.data?.toString()?.let { uri ->
+            if (uri.startsWith("memoryatlas://")) {
+                initialDeepLink = uri
+            }
+        }
+
+        // Set up deep link event channel
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, DEEP_LINK_CHANNEL).setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    deepLinkEventSink = events
+                    // Send initial deep link if there was one
+                    initialDeepLink?.let {
+                        events?.success(it)
+                        initialDeepLink = null
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    deepLinkEventSink = null
+                }
+            }
+        )
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {

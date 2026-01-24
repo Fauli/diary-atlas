@@ -28,6 +28,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
   late double _valence;
   late double _arousal;
   late bool _isPersonal;
+  late DateTime _occurredAt;
 
   bool _isSaving = false;
   bool _isImportingPhotos = false;
@@ -47,6 +48,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
   late double _originalValence;
   late double _originalArousal;
   late bool _originalIsPersonal;
+  late DateTime _originalOccurredAt;
 
   bool get _isEditing => widget.entry != null;
 
@@ -58,6 +60,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     if (_valence != _originalValence) return true;
     if (_arousal != _originalArousal) return true;
     if (_isPersonal != _originalIsPersonal) return true;
+    if (_occurredAt != _originalOccurredAt) return true;
     if (_pendingPhotoPaths.isNotEmpty) return true;
     if (_photosToRemove.isNotEmpty) return true;
     return false;
@@ -73,6 +76,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     _valence = widget.entry?.mood.valence ?? 0.0;
     _arousal = widget.entry?.mood.arousal ?? 0.0;
     _isPersonal = widget.entry?.isPersonal ?? false;
+    _occurredAt = widget.entry?.occurredAt ?? DateTime.now();
     _existingPhotos = List.from(widget.entry?.photos ?? []);
 
     // Store original values
@@ -82,6 +86,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     _originalValence = _valence;
     _originalArousal = _arousal;
     _originalIsPersonal = _isPersonal;
+    _originalOccurredAt = _occurredAt;
   }
 
   @override
@@ -172,6 +177,13 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
                     _arousal = a;
                   });
                 },
+              ),
+              const SizedBox(height: 24),
+
+              // Date/Time picker
+              _DateTimePicker(
+                dateTime: _occurredAt,
+                onChanged: (dt) => setState(() => _occurredAt = dt),
               ),
               const SizedBox(height: 24),
 
@@ -369,6 +381,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
           tags: tags,
           photos: finalPhotos,
           isPersonal: _isPersonal,
+          occurredAt: _occurredAt,
         );
         await repository.update(updated);
 
@@ -381,7 +394,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
         // Create new entry
         final entry = Entry(
           id: entryId,
-          occurredAt: DateTime.now(),
+          occurredAt: _occurredAt,
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
           title: _titleController.text.isEmpty ? null : _titleController.text,
@@ -807,6 +820,158 @@ class _MoodPickerPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _MoodPickerPainter oldDelegate) {
     return valence != oldDelegate.valence || arousal != oldDelegate.arousal;
+  }
+}
+
+/// Date/Time picker for entry occurrence date.
+class _DateTimePicker extends StatelessWidget {
+  final DateTime dateTime;
+  final void Function(DateTime) onChanged;
+
+  const _DateTimePicker({
+    required this.dateTime,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'When did this happen?',
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            // Date button
+            Expanded(
+              child: _DateTimeButton(
+                icon: Icons.calendar_today_outlined,
+                label: _formatDate(dateTime),
+                onTap: () => _pickDate(context),
+              ),
+            ),
+            const SizedBox(width: 12),
+            // Time button
+            Expanded(
+              child: _DateTimeButton(
+                icon: Icons.access_time_outlined,
+                label: _formatTime(dateTime),
+                onTap: () => _pickTime(context),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickDate(BuildContext context) async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: dateTime,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (picked != null) {
+      onChanged(DateTime(
+        picked.year,
+        picked.month,
+        picked.day,
+        dateTime.hour,
+        dateTime.minute,
+      ));
+    }
+  }
+
+  Future<void> _pickTime(BuildContext context) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(dateTime),
+    );
+    if (picked != null) {
+      onChanged(DateTime(
+        dateTime.year,
+        dateTime.month,
+        dateTime.day,
+        picked.hour,
+        picked.minute,
+      ));
+    }
+  }
+
+  String _formatDate(DateTime dt) {
+    final months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    return '${months[dt.month - 1]} ${dt.day}, ${dt.year}';
+  }
+
+  String _formatTime(DateTime dt) {
+    final hour = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final minute = dt.minute.toString().padLeft(2, '0');
+    final period = dt.hour < 12 ? 'AM' : 'PM';
+    return '$hour:$minute $period';
+  }
+}
+
+/// Button used in the date/time picker.
+class _DateTimeButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _DateTimeButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: theme.colorScheme.outline.withValues(alpha: 0.3),
+          ),
+          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 20,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            Icon(
+              Icons.arrow_drop_down,
+              color: theme.colorScheme.outline,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

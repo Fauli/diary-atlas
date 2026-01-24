@@ -11,6 +11,8 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.view.View
 import java.io.File
+import org.json.JSONArray
+import kotlin.random.Random
 
 /**
  * Widget provider for the Memory Atlas home screen widget.
@@ -48,13 +50,41 @@ class MemoryWidgetProvider : AppWidgetProvider() {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val views = RemoteViews(context.packageName, R.layout.memory_widget)
 
-            // Get widget data
-            val title = prefs.getString("memoryTitle", "No memories yet") ?: "No memories yet"
-            val date = prefs.getString("memoryDate", "") ?: ""
-            val body = prefs.getString("memoryBody", "") ?: ""
-            val moodColor = prefs.getString("memoryMoodColor", "#81B29A") ?: "#81B29A"
+            // Get entries JSON array and pick a random one based on current hour
+            val entriesJson = prefs.getString("entries", "[]") ?: "[]"
             val entryCount = prefs.getInt("entryCount", 0)
-            val photoPath = prefs.getString("memoryPhotoPath", "") ?: ""
+
+            var title = "No memories yet"
+            var date = ""
+            var body = ""
+            var moodColor = "#81B29A"
+            var photoPath = ""
+            var entryId: String? = null
+
+            try {
+                val entriesArray = JSONArray(entriesJson)
+                if (entriesArray.length() > 0) {
+                    // Pick entry based on current hour (changes every hour)
+                    val hourSeed = System.currentTimeMillis() / (1000 * 60 * 60)
+                    val random = Random(hourSeed)
+                    val index = random.nextInt(entriesArray.length())
+                    val entry = entriesArray.getJSONObject(index)
+
+                    entryId = entry.optString("id", null)
+                    title = entry.optString("title", "Memory")
+                    date = entry.optString("date", "")
+                    body = entry.optString("bodyPreview", "")
+                    moodColor = entry.optString("moodColor", "#81B29A")
+                    photoPath = entry.optString("photoPath", "") ?: ""
+                }
+            } catch (e: Exception) {
+                // Fall back to pre-selected entry if JSON parsing fails
+                title = prefs.getString("memoryTitle", "No memories yet") ?: "No memories yet"
+                date = prefs.getString("memoryDate", "") ?: ""
+                body = prefs.getString("memoryBody", "") ?: ""
+                moodColor = prefs.getString("memoryMoodColor", "#81B29A") ?: "#81B29A"
+                photoPath = prefs.getString("memoryPhotoPath", "") ?: ""
+            }
 
             // Update text views
             views.setTextViewText(R.id.widget_title, title)
@@ -101,10 +131,14 @@ class MemoryWidgetProvider : AppWidgetProvider() {
             // Create intent to launch app when widget is clicked
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                // Pass entry ID for deep linking
+                if (entryId != null) {
+                    data = android.net.Uri.parse("memoryatlas://entry/$entryId")
+                }
             }
             val pendingIntent = PendingIntent.getActivity(
                 context,
-                0,
+                appWidgetId, // Use widget ID as request code to ensure unique PendingIntents
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
