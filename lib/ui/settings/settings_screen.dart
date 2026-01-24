@@ -386,12 +386,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const Divider(),
 
+          // Help section
+          _SectionHeader(title: 'Help'),
+          ListTile(
+            leading: const Icon(Icons.help_outline),
+            title: const Text('How to Use'),
+            subtitle: const Text('Learn about Memory Atlas'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _showHelpDialog(),
+          ),
+          const Divider(),
+
           // About section
           _SectionHeader(title: 'About'),
           ListTile(
             leading: const Icon(Icons.info_outline),
             title: const Text('Memory Atlas Diary'),
             subtitle: const Text('Version ${BackupExporter.appVersion}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (context) => const _AboutScreen(),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -866,6 +885,123 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         );
       }
     }
+  }
+
+  void _showHelpDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.help_outline),
+            SizedBox(width: 12),
+            Text('How to Use'),
+          ],
+        ),
+        content: const SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _HelpSection(
+                icon: Icons.edit_note,
+                title: 'Creating Entries',
+                content: 'Tap the + button to create a new memory. Add a title, '
+                    'describe what happened, and select your mood on the 2D picker. '
+                    'You can also add photos and tags.',
+              ),
+              SizedBox(height: 16),
+              _HelpSection(
+                icon: Icons.mood,
+                title: 'Mood Picker',
+                content: 'The mood picker uses two dimensions:\n'
+                    '• Left/Right: How pleasant you feel (sad ↔ happy)\n'
+                    '• Up/Down: Your energy level (calm ↔ excited)',
+              ),
+              SizedBox(height: 16),
+              _HelpSection(
+                icon: Icons.lock,
+                title: 'Personal Memories',
+                content: 'Mark an entry as "Personal" to hide it from the home screen '
+                    'widget and other public surfaces. Personal entries are still '
+                    'included in backups.',
+              ),
+              SizedBox(height: 16),
+              _HelpSection(
+                icon: Icons.map,
+                title: 'The Atlas',
+                content: 'Your memories are displayed on an interactive map. Similar '
+                    'memories cluster together based on mood and tags. Pan and zoom '
+                    'to explore your memory landscape.',
+              ),
+              SizedBox(height: 16),
+              _HelpSection(
+                icon: Icons.auto_awesome,
+                title: 'Year Constellation',
+                content: 'View your year as a spiral of stars. Each star is a memory, '
+                    'colored by mood. Connected lines show your journey through time.',
+              ),
+              SizedBox(height: 16),
+              _HelpSection(
+                icon: Icons.backup,
+                title: 'Backups',
+                content: 'Your memories are precious! Enable Live Backup to automatically '
+                    'save to a folder of your choice. You can also manually export '
+                    'and restore backups at any time.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Help section item for the help dialog.
+class _HelpSection extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String content;
+
+  const _HelpSection({
+    required this.icon,
+    required this.title,
+    required this.content,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 18, color: theme.colorScheme.primary),
+            const SizedBox(width: 8),
+            Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          content,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -1752,5 +1888,142 @@ class _ImportOptionsDialogState extends State<_ImportOptionsDialog> {
     if (diff.inDays < 7) return '${diff.inDays} days ago';
 
     return '${date.day}/${date.month}/${date.year}';
+  }
+}
+
+/// About screen with app information and credits.
+class _AboutScreen extends StatelessWidget {
+  const _AboutScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Background image
+          Image.asset(
+            'assets/otter-dream-ship.png',
+            fit: BoxFit.cover,
+          ),
+
+          // Gradient overlay for readability
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.4),
+                  Colors.black.withValues(alpha: 0.2),
+                  Colors.black.withValues(alpha: 0.6),
+                ],
+                stops: const [0.0, 0.5, 1.0],
+              ),
+            ),
+          ),
+
+          // Content
+          SafeArea(
+            child: Column(
+              children: [
+                // App bar
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back, color: Colors.white),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Top content - "Created with love by Fauli"
+                const SizedBox(height: 40),
+                Text(
+                  'Created with love by',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    fontWeight: FontWeight.w300,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Fauli',
+                  style: theme.textTheme.headlineLarge?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 2,
+                  ),
+                ),
+
+                const Spacer(),
+
+                // Bottom content - App info
+                Container(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      // App icon
+                      Container(
+                        width: 80,
+                        height: 80,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.3),
+                              blurRadius: 20,
+                              offset: const Offset(0, 10),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: Image.asset(
+                            'assets/icon.png',
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Memory Atlas',
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Version ${BackupExporter.appVersion}',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: Colors.white.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        'A private, beautiful diary where\nyour memories become an explorable atlas.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: Colors.white.withValues(alpha: 0.8),
+                          height: 1.5,
+                        ),
+                      ),
+                      const SizedBox(height: 32),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
