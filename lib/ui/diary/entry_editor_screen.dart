@@ -32,6 +32,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
 
   bool _isSaving = false;
   bool _isImportingPhotos = false;
+  late bool _isViewMode;
 
   // Photos management
   // Existing photos from the entry (already saved)
@@ -87,6 +88,9 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     _originalArousal = _arousal;
     _originalIsPersonal = _isPersonal;
     _originalOccurredAt = _occurredAt;
+
+    // Start in view mode when editing an existing entry
+    _isViewMode = widget.entry != null;
   }
 
   @override
@@ -126,6 +130,11 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+
+    // View mode for existing entries
+    if (_isViewMode && widget.entry != null) {
+      return _buildViewMode(context, theme);
+    }
 
     return PopScope(
       canPop: false,
@@ -500,6 +509,243 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
         );
       }
     }
+  }
+
+  /// Builds the read-only view mode for an existing entry.
+  Widget _buildViewMode(BuildContext context, ThemeData theme) {
+    final entry = widget.entry!;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(entry.title ?? _formatViewDate(entry.occurredAt)),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.edit_outlined),
+            tooltip: 'Edit',
+            onPressed: () => setState(() => _isViewMode = false),
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            tooltip: 'Delete',
+            onPressed: _confirmDelete,
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Photos at the top if present
+            if (entry.photos.isNotEmpty)
+              _PhotoCarousel(
+                photos: entry.photos,
+                onPhotoTap: (path) => _viewPhoto(path, isExisting: true),
+              ),
+
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Date and mood row
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.calendar_today_outlined,
+                        size: 16,
+                        color: theme.colorScheme.outline,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _formatViewDateFull(entry.occurredAt),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                      const Spacer(),
+                      // Mood indicator
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _getMoodColor(entry.mood.valence, entry.mood.arousal)
+                              .withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _getMoodEmoji(entry.mood.valence, entry.mood.arousal),
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _getMoodLabel(entry.mood.valence, entry.mood.arousal),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: _getMoodColor(entry.mood.valence, entry.mood.arousal),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Personal badge
+                  if (entry.isPersonal) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.lock,
+                            size: 14,
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Personal',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onPrimaryContainer,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  // Title
+                  if (entry.title != null && entry.title!.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      entry.title!,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+
+                  // Body
+                  if (entry.body != null && entry.body!.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      entry.body!,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        height: 1.6,
+                      ),
+                    ),
+                  ],
+
+                  // Tags
+                  if (entry.tags.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: entry.tags.map((tag) {
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Text(
+                            '#$tag',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+
+                  const SizedBox(height: 32),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatViewDate(DateTime date) {
+    final months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    return '${months[date.month - 1]} ${date.day}, ${date.year}';
+  }
+
+  String _formatViewDateFull(DateTime date) {
+    final months = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    final weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    final weekday = weekdays[date.weekday - 1];
+    return '$weekday, ${months[date.month - 1]} ${date.day}, ${date.year}';
+  }
+
+  String _getMoodLabel(double v, double a) {
+    if (v >= 0.3 && a >= 0.3) return 'Excited';
+    if (v >= 0.3 && a >= 0) return 'Happy';
+    if (v >= 0.3 && a >= -0.3) return 'Content';
+    if (v >= 0.3) return 'Relaxed';
+    if (v >= 0 && a >= 0.3) return 'Alert';
+    if (v >= 0 && a >= -0.3) return 'Neutral';
+    if (v >= 0) return 'Calm';
+    if (v >= -0.3 && a >= 0.3) return 'Tense';
+    if (v >= -0.3 && a >= 0) return 'Uneasy';
+    if (v >= -0.3 && a >= -0.3) return 'Bored';
+    if (v >= -0.3) return 'Tired';
+    if (a >= 0.3) return 'Anxious';
+    if (a >= 0) return 'Frustrated';
+    if (a >= -0.3) return 'Sad';
+    return 'Depressed';
+  }
+
+  String _getMoodEmoji(double v, double a) {
+    if (v >= 0.3 && a >= 0.3) return '🤩';
+    if (v >= 0.3 && a >= 0) return '😊';
+    if (v >= 0.3 && a >= -0.3) return '😌';
+    if (v >= 0.3) return '😴';
+    if (v >= 0 && a >= 0.3) return '😯';
+    if (v >= 0 && a >= -0.3) return '😐';
+    if (v >= 0) return '🙂';
+    if (v >= -0.3 && a >= 0.3) return '😬';
+    if (v >= -0.3 && a >= 0) return '😕';
+    if (v >= -0.3 && a >= -0.3) return '😑';
+    if (v >= -0.3) return '😪';
+    if (a >= 0.3) return '😰';
+    if (a >= 0) return '😤';
+    if (a >= -0.3) return '😔';
+    return '😢';
+  }
+
+  Color _getMoodColor(double v, double a) {
+    final hue = ((v + 1) / 2 * 120 + 180) % 360;
+    final saturation = 0.5 + (a.abs() * 0.3);
+    const lightness = 0.45;
+    return HSLColor.fromAHSL(1, hue, saturation, lightness).toColor();
   }
 }
 
@@ -970,6 +1216,126 @@ class _DateTimeButton extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Photo carousel with page indicator for view mode.
+class _PhotoCarousel extends StatefulWidget {
+  final List<Photo> photos;
+  final void Function(String path) onPhotoTap;
+
+  const _PhotoCarousel({
+    required this.photos,
+    required this.onPhotoTap,
+  });
+
+  @override
+  State<_PhotoCarousel> createState() => _PhotoCarouselState();
+}
+
+class _PhotoCarouselState extends State<_PhotoCarousel> {
+  int _currentPage = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final photoCount = widget.photos.length;
+
+    return SizedBox(
+      height: 250,
+      child: Stack(
+        children: [
+          // Photo PageView
+          PageView.builder(
+            itemCount: photoCount,
+            onPageChanged: (index) => setState(() => _currentPage = index),
+            itemBuilder: (context, index) {
+              final photo = widget.photos[index];
+              return GestureDetector(
+                onTap: () => widget.onPhotoTap(photo.path),
+                child: Image.file(
+                  File(photo.path),
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stack) => Container(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    child: Icon(
+                      Icons.broken_image_outlined,
+                      size: 48,
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+
+          // Photo counter badge (top right)
+          if (photoCount > 1)
+            Positioned(
+              top: 12,
+              right: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.photo_library_outlined,
+                      size: 14,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${_currentPage + 1} / $photoCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          // Dot indicators (bottom center)
+          if (photoCount > 1)
+            Positioned(
+              bottom: 12,
+              left: 0,
+              right: 0,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(photoCount, (index) {
+                  final isActive = index == _currentPage;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: isActive ? 8 : 6,
+                    height: isActive ? 8 : 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isActive
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.5),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.3),
+                          blurRadius: 2,
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ),
+            ),
+        ],
       ),
     );
   }
